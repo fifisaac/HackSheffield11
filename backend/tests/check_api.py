@@ -55,9 +55,9 @@ assert check("/api/me", m.User, c=stu).json()["id"] == "u_s1"
 print("login ok")
 
 # Every route: 401 logged out, 403 for the other role.
-ARGS = {"lecture_id": "lec_demo", "fact_id": "f1", "game_id": "g_cross"}
-from app.routes import answers, auth, facts, games, lectures, student
-OTHER_ROLE = {lectures: stu, facts: stu, games: stu, student: lec, answers: lec, auth: None}
+ARGS = {"lecture_id": "lec_demo", "fact_id": "f1", "game_id": "g_cross", "poll_id": "poll_x", "suggestion_id": "s_x"}
+from app.routes import answers, auth, facts, games, lectures, live as live_routes, student
+OTHER_ROLE = {lectures: stu, facts: stu, games: stu, student: lec, answers: lec, live_routes: stu, auth: None}
 swept = 0
 for module, other in OTHER_ROLE.items():
     for route in module.router.routes:
@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 20, swept
+assert swept == 31, swept  # 20 + 7 live lecturer routes + 4 live student routes
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -238,7 +238,8 @@ async def spoken(lid, transcript, known): return [claim("f9", "ports go up to 65
 async def boom(*args): raise RuntimeError("model unavailable")
 async def slow(*args): await asyncio.sleep(2)
 async def junk(*args): return [{"nope": 1}]
-AGENTS = dict(parse_slides=parse, extract_facts=extract, review_facts=review, transcribe=transcribe, spoken_facts=spoken)
+AGENTS = dict(parse_slides=parse, extract_facts=extract, review_facts=review, transcribe=transcribe, spoken_facts=spoken,
+              prepare_questions=sample_agents.prepare_questions, summarise=sample_agents.summarise)
 
 def use(**changes):
     agents = types.SimpleNamespace(**{**AGENTS, **changes})
@@ -263,7 +264,8 @@ assert stage(NL) == "awaiting_approval"
 steps = log_of(lid)
 assert [(s, a) for s, a, _ in steps] == [
     ("uploaded", "system"), ("uploaded", "parser"), ("extracting", "extractor"),
-    ("reviewing", "reviewer"), ("reviewing", "grounding"), ("awaiting_approval", "system")], steps
+    ("reviewing", "reviewer"), ("reviewing", "grounding"), ("awaiting_approval", "system"),
+    ("awaiting_approval", "question_prep")], steps
 assert steps[1][2].startswith("Read 2 slides") and steps[2][2].startswith("Found 3 candidate facts"), steps
 assert "1 of 3 quotes not found" in steps[4][2], steps
 assert len(check(NL + "/slides", list[m.Slide]).json()) == 2
@@ -687,6 +689,129 @@ assert r["reviewer"] == {"pass": mean["facts"], "flag": 0, "reject": 0}, r["revi
 two = eval_agents.aggregate([{**r["each"][0], "definitions": 4}, {**r["each"][0], "definitions": 6}, {"error": "busy"}])
 assert two["ok"] == 2 and two["errors"] == ["busy"] and eval_agents.cell(two, "definitions") == "5 (4-6)", two
 print("agent evaluation tool ok")
+
+# ---------- Live check-ins: question bank, polls and routes (B8) ----------
+from app import live
+os.environ["SAMPLE_AGENTS"] = "true"
+pipeline.get_agents = real_get_agents
+lv, LV = upload("Live check-ins")
+assert stage(LV) == "awaiting_approval", log_of(lv)
+assert log_of(lv)[-1][1] == "question_prep" and log_of(lv)[-1][2].startswith("Prepared "), log_of(lv)[-1]
+bank = check(LV + "/questions", list[m.CheckInQuestion]).json()
+assert bank and all(q["check"]["verdict"] == "borderline" and not q["check"]["ai_reviewed"] for q in bank), bank[:1]
+check(LV + "/questions", None, "get", 404, c=lec2)  # another lecturer's lecture
+s2, s5 = client("student2", "student-demo"), client("student5", "student-demo")
+students = [stu, s2, s3, s4, s5]
+SP = f"/api/student/lectures/{lv}/poll"
+assert check(SP, None, c=stu).json() is None, "no poll open yet"
+check(LV + "/live-settings", None, "put", 422, json={"lecture_id": "other", "mode": "off"})
+assert check(LV + "/live-settings", m.LiveSettings, "put", json={"lecture_id": lv, "mode": "suggestions_only"}).json()["mode"] == "suggestions_only"
+print("question bank ok")
+
+# Ask now opens one poll; a second is refused while it is open.
+p1 = check(LV + "/ask-now", m.Poll, "post").json()
+assert p1["kind"] == "ask_now" and p1["status"] == "open", p1
+check(LV + "/ask-now", None, "post", 409)
+q1 = next(q for q in bank if q["id"] == p1["question_id"])
+seen = check(SP, m.StudentPoll, c=stu)
+assert seen.json()["poll_id"] == p1["id"] and seen.json()["item"]["prompt"] == p1["prompt"]
+for secret in ('"key"', '"feedback"', '"explanation"', q1["feedback"]["quote"]):
+    assert secret not in seen.text, f"the student must not see {secret} before answering"
+check(f"/api/student/polls/{p1['id']}/why", None, "get", 409, c=stu)       # not before answering
+check(f"/api/student/polls/{p1['id']}/confused", None, "post", 409, c=stu)
+check(f"/api/student/polls/{p1['id']}/answer", None, "post", 422, c=stu, json={"response": "not-an-option"})
+
+# Five answers: 2 right, 3 wrong. Counts from 1 to 4 are hidden; at 5 the totals and the alert appear.
+right = q1["key"]["response"]
+wrong = next(o["id"] for o in q1["item"]["options"] if o["id"] != right)
+def results(lid_path):
+    return {r["poll_id"]: r for r in check(lid_path + "/polls", None).json()["results"]}
+for n, (who, pick) in enumerate(zip(students, [right, wrong, wrong, right, wrong]), 1):
+    out = check(f"/api/student/polls/{p1['id']}/answer", m.PollAnswerOut, "post", c=who, json={"response": pick}).json()
+    assert out["correct"] == (pick == right) and out["answer"] == right and out["explanation"] == q1["feedback"]["explanation"], out
+    r = results(LV)[p1["id"]]
+    if n < 5:
+        assert r["answered"] is None and r["percent_correct"] is None, (n, r)
+        assert all(v is None or v == 0 for v in r["options"].values()), r
+check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=stu, json={"response": right})  # one try
+r = results(LV)[p1["id"]]
+assert r["answered"] == 5 and r["percent_correct"] == 40.0 and r["closed"] is False, r
+alerts = check(LV + "/polls", None).json()["alerts"]
+assert [a["poll_id"] for a in alerts] == [p1["id"]] and "low_correct" in alerts[0]["reasons"], alerts
+assert check(f"/api/student/polls/{p1['id']}/why", m.Feedback, c=stu).json() == q1["feedback"]
+for _ in range(2):
+    check(f"/api/student/polls/{p1['id']}/confused", None, "post", 204, c=s2)  # pressed twice, counted once
+assert db.press_counts(p1["id"]) == {"why": 1, "confused": 1}
+assert all(a.game_id == p1["id"] and a.item_id == q1["id"] for a in db.get_attempts(p1["id"])), "answers are Attempts"
+print("poll answers, hidden counts and alert ok")
+
+# Stop: only the owner; the question is never used again; no more answers.
+check(f"/api/polls/{p1['id']}/stop", None, "post", 404, c=lec2)
+stopped = check(f"/api/polls/{p1['id']}/stop", m.Poll, "post").json()
+assert stopped["status"] == "stopped"
+check(f"/api/polls/{p1['id']}/stop", None, "post", 409)
+check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=s3, json={"response": right})
+assert next(q for q in check(LV + "/questions", None).json() if q["id"] == q1["id"])["stopped"] is True
+assert check(SP, None, c=stu).json() is None
+
+# A poll whose time is up closes on the next call, with a summary (template here: no AI in tests).
+p2 = check(LV + "/ask-now", m.Poll, "post").json()
+assert p2["question_id"] != q1["id"], "a stopped question is never asked again"
+q2 = db.get_question(p2["question_id"])
+for who in students:
+    check(f"/api/student/polls/{p2['id']}/answer", m.PollAnswerOut, "post", c=who, json={"response": q2.key.response})
+with db.connect() as conn:
+    conn.execute("UPDATE polls SET closes_at = '2000-01-01T00:00:00Z' WHERE id = ?", (p2["id"],))
+got = check(LV + "/polls", None).json()
+assert next(p for p in got["polls"] if p["id"] == p2["id"])["status"] == "closed"
+assert results(LV)[p2["id"]]["closed"] is True and results(LV)[p2["id"]]["percent_correct"] == 100.0
+summary = next(s for s in got["summaries"] if s["poll_id"] == p2["id"])
+assert summary["source"] == "template" and summary["text"], summary
+assert p2["id"] not in {a["poll_id"] for a in got["alerts"]}, "all right: no alert"
+check(f"/api/student/polls/{p2['id']}/answer", None, "post", 409, c=s2, json={"response": q2.key.response})
+print("stop, expiry and summary ok")
+
+# Suggestions: ask with an edited question, and reject. (Timing makes them from speech in the live
+# socket, still to come; here one is put in its queue directly.)
+def suggest(sid):
+    timing = live.session(lv).timing
+    q = next(q for q in live.usable_questions(lv) if q.id not in timing.asked and not q.stopped)
+    s = m.PollSuggestion(id=sid, lecture_id=lv, question_id=q.id, topic="t", reason="moment", signals=["pause"],
+                         alternatives=[], at=db.now(), expires_at=db.now())
+    timing.suggested[sid], timing.waiting = s, s
+    return q
+qs = suggest("sug1")
+p3 = check(LV + "/suggestions/sug1/ask", m.Poll, "post", json={"edited_text": "  An edited   question? "}).json()
+assert p3["kind"] == "suggested" and p3["prompt"] == "An edited question?" and p3["question_id"] == qs.id, p3
+assert check(SP, m.StudentPoll, c=s3).json()["item"]["prompt"] == "An edited question?"
+check(LV + "/suggestions/sug1/ask", None, "post", 409)  # no longer waiting
+check(f"/api/polls/{p3['id']}/stop", m.Poll, "post")
+suggest("sug2")
+assert check(LV + "/suggestions/sug2/reject", m.PollDecision, "post").json()["action"] == "reject"
+check(LV + "/suggestions/sug2/reject", None, "post", 409)
+actions = [d.action for d in db.get_decisions(lv)]
+assert actions == ["ask_now", "stop", "ask_now", "edit", "stop", "reject"], actions
+assert db.get_decisions(lv)[3].edited_text == "An edited question?"
+print("suggestions and decision log ok")
+
+# Rules that must hold whatever the caller does.
+speech_q = qs.model_copy(update={"source": "speech"})
+for kind in ("auto", "ask_now"):
+    try:
+        live.open_poll(lv, speech_q, kind)
+        raise AssertionError("a spoken-point question was sent without its suggestion card")
+    except ValueError:
+        pass
+rejected_fact = q2.key.fact_id
+check(f"/api/facts/{rejected_fact}", m.Fact, "patch", json={"approval": "rejected"})
+assert rejected_fact not in {q.key.fact_id for q in live.usable_questions(lv)}, "a lecturer-rejected fact is never used"
+p4 = check(LV + "/ask-now", m.Poll, "post").json()
+live.reset(lv)  # what a restart does to the live state
+assert check(SP, m.StudentPoll, c=stu).json()["poll_id"] == p4["id"], "an open poll survives a restart"
+check(LV + "/ask-now", None, "post", 409)
+check(f"/api/polls/{p4['id']}/stop", m.Poll, "post")
+os.environ.pop("SAMPLE_AGENTS")
+print("live check-in rules ok")
 
 check("/api/lectures/missing", None, "get", 404)
 print("\nAll API checks passed.")

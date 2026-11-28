@@ -60,3 +60,22 @@ async def spoken_facts(
         if segment is not None:
             out.append(f.model_copy(update={"source": f.source.model_copy(update={"ref": segment.id})}))
     return out
+
+
+async def prepare_questions(lecture_id: str, facts: list[m.Fact]) -> list[m.CheckInQuestion]:
+    """Person A's question builder (plain code) without the AI clarity review. So, as the contract
+    says when that review cannot run, every question is "borderline": suggested or Ask now, never auto."""
+    from app.agents.question_prep import build_questions
+
+    return build_questions(lecture_id, facts)
+
+
+async def summarise(lecture_id: str, stats: m.PollResult, question: m.CheckInQuestion, fact: m.Fact,
+                    timeout: float = 0) -> m.TopicSummary | None:
+    """Person A's summary template only, with no AI call."""
+    from app.agents.topic_summary import template
+
+    if stats.answered is None or stats.answered < m.MIN_SHOWN or stats.percent_correct is None:
+        return None
+    return m.TopicSummary(lecture_id=lecture_id, poll_id=stats.poll_id, fact_id=fact.id,
+                          text=template(stats, question, fact), source="template", at=db.now())

@@ -155,12 +155,34 @@ async def run(lecture_id: str) -> None:
         stage = "awaiting_approval"
         advance(lecture_id, stage)
         log(lecture_id, stage, "system", "Waiting for lecturer approval")
+        await prepare_bank(lecture_id)  # after the stage moves, so the upload screen is not kept waiting
     except AgentFailed as e:
         advance(lecture_id, "failed")
         log(lecture_id, "failed", e.agent, f"Failed: {e}")
     except Exception as e:
         advance(lecture_id, "failed")
         log(lecture_id, "failed", "system", f"Failed: unexpected {type(e).__name__}")
+
+
+async def prepare_bank(lecture_id: str) -> None:
+    """The live check-in question bank, from the facts the reviewer passed (no lecturer step: the
+    contract's exception to rule 3). Never fails the lecture: a failure is only logged."""
+    stage = db.get_lecture(lecture_id).stage
+    try:
+        facts = db.get_facts(lecture_id)
+        out, secs = await call("question_prep", get_agents().prepare_questions, lecture_id, facts)
+        questions = checked("question_prep", TypeAdapter(list[m.CheckInQuestion]), out)
+        db.save_questions(lecture_id, questions)
+        passed = sum(q.check.verdict == "pass" for q in questions)
+        log(lecture_id, stage, "question_prep",
+            f"Prepared {len(questions)} check-in questions: {passed} pass, {len(questions) - passed} borderline ({secs:.1f} s)")
+    except AgentFailed as e:
+        log(lecture_id, stage, "question_prep", f"Check-in questions not prepared: {e}")
+    except Exception as e:  # anything else: still only logged, the lecture is unaffected
+        log(lecture_id, stage, "question_prep", f"Check-in questions not prepared: unexpected {type(e).__name__}")
+    finally:
+        from app import live
+        live.reset(lecture_id)  # the next live call builds timing from the new bank
 
 
 async def build(lecture_id: str) -> list[m.Game]:
