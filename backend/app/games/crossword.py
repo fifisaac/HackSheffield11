@@ -142,7 +142,8 @@ def _attempt(words: list[str]) -> Grid:
                 if crossings is None:
                     continue
                 top, bottom, left, right = grid.bounds(p.cells())
-                score = (crossings, -(bottom - top + 1) * (right - left + 1), rng.random())
+                h, w = bottom - top + 1, right - left + 1
+                score = (crossings, -max(h, w), -h * w, rng.random())  # grow towards a square
                 if best is None or score > best[0]:
                     best = (score, p, crossings)
             if best is not None:
@@ -154,24 +155,71 @@ def _attempt(words: list[str]) -> Grid:
     return grid
 
 
+def _spine_attempt(words: list[str], spine: str) -> Grid:
+    """The sample's shape: `spine` across, every other word down through it.
+    A word that cannot cross the spine may go across through a down word instead."""
+    grid = Grid()
+    grid.add(Placed(spine, 0, 0, False), 0)
+    others = sorted((w for w in words if w != spine), key=lambda w: len(w) + rng.random() * 4, reverse=True)
+    leftover = []
+    for word in others:
+        if len(grid.placed) == MAX_WORDS:
+            break
+        best = None
+        for p in grid.options(word):
+            if not p.down or grid.fit(p) is None:
+                continue
+            top, bottom, _, _ = grid.bounds(p.cells())
+            score = (-(bottom - top + 1), rng.random())  # keep the grid short
+            if best is None or score > best[0]:
+                best = (score, p)
+        if best is None:
+            leftover.append(word)
+        else:
+            grid.add(best[1], 1)
+    for word in leftover:
+        if len(grid.placed) == MAX_WORDS:
+            break
+        fits = [(c, p) for p in grid.options(word) if not p.down and (c := grid.fit(p)) is not None]
+        if fits:
+            grid.add(max(fits, key=lambda x: (x[0], rng.random()))[1], max(fits, key=lambda x: x[0])[0])
+    return grid
+
+
+def _score(grid: Grid) -> tuple:
+    """Most words, then the most square (shortest longest side), then most crossings, then fewest squares."""
+    top, bottom, left, right = grid.bounds()
+    h, w = bottom - top + 1, right - left + 1
+    return (len(grid.placed), -max(h, w), grid.crossings, -h * w)
+
+
 def lay_out(words: list[str]) -> list[Placed]:
-    """The best grid found for these words: most words, then fewest squares, then most crossings.
+    """The best grid found for these words. Two kinds of attempt compete on _score: a spine (the
+    longest word across, the others down through it, like the sample) and a general interlocking
+    layout. With enough words the general one wins by being squarer and more crossed, like a real
+    crossword; with few words or one very long word the spine often wins.
+    The longest word always ends up across: if it is down, the grid is flipped on its diagonal.
     Starts at (0, 0). Words that cannot cross any other are left out."""
     if not words:
         return []
+    spines = sorted(words, key=len, reverse=True)[:3]
     best, best_score = None, None
     deadline = time.monotonic() + TIME_LIMIT
-    for _ in range(ATTEMPTS):
-        grid = _attempt(words)
-        score = (len(grid.placed), -grid.area(), grid.crossings)
+    for n in range(ATTEMPTS):
+        grid = _spine_attempt(words, spines[(n // 2) % len(spines)]) if n % 2 else _attempt(words)
+        score = _score(grid)
         if (best_score is None or score > best_score) and not _runs_problems(grid.placed):
             best, best_score = grid, score
-        if time.monotonic() > deadline or (best and len(best.placed) == min(len(words), MAX_WORDS) and best.crossings >= len(best.placed)):
+        if time.monotonic() > deadline:
             break
     if best is None:
         return []
-    top, _, left, _ = best.bounds()
-    return [Placed(p.word, p.row - top, p.col - left, p.down) for p in best.placed]
+    placed = best.placed
+    longest = max(len(p.word) for p in placed)
+    if not any(not p.down and len(p.word) == longest for p in placed):
+        placed = [Placed(p.word, p.col, p.row, not p.down) for p in placed]  # flip: rows become columns
+    top, left = min(p.row for p in placed), min(p.col for p in placed)
+    return [Placed(p.word, p.row - top, p.col - left, p.down) for p in placed]
 
 
 # ---------- Numbering and checking ----------
