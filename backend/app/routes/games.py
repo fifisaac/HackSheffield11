@@ -1,5 +1,23 @@
 """PATCH /games/{id} (B1). See contracts/CONTRACTS.md."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 
-router = APIRouter()
+import models as m
+from app import db
+from app.deps import lecturer_user
+
+router = APIRouter(dependencies=[Depends(lecturer_user)])
+
+
+class GamePatch(m.Model):
+    released: bool
+
+
+@router.patch("/games/{game_id}", response_model=m.Game)
+def patch_game(game_id: str, patch: GamePatch) -> m.Game:
+    game = db.get_game(game_id)
+    if game is None:
+        raise HTTPException(404, "Game not found")
+    game.released = patch.released
+    db.save_games([game])
+    return game
