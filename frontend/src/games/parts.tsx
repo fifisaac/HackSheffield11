@@ -16,7 +16,7 @@ const TONES: Record<Tone, { box: string; badge: string; mark: string }> = {
 export function ResultBox({ tone, title, children }: { tone: Tone; title: ReactNode; children?: ReactNode }) {
   const t = TONES[tone];
   return (
-    <div className={`mt-3 rounded-lg border px-3 py-2.5 text-sm text-slate-700 ${t.box}`}>
+    <div data-result className={`mt-3 rounded-lg border px-3 py-2.5 text-sm text-slate-700 ${t.box}`}>
       <p className="flex items-center gap-2 font-semibold text-slate-900">
         <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-xs ${t.badge}`}>
           {t.mark}
@@ -64,7 +64,7 @@ export function ScoreCard({
 }) {
   const line = score === total ? "Every one right. Nice work." : score === 0 ? "Worth another look at the slides." : "Good going.";
   return (
-    <div className="rounded-xl border border-slate-200 bg-gradient-to-b from-indigo-50/70 to-white px-4 py-5 text-center">
+    <div data-score className="rounded-xl border border-slate-200 bg-gradient-to-b from-indigo-50/70 to-white px-4 py-5 text-center">
       <p ref={headingRef} tabIndex={-1} className="outline-none">
         <span className="block text-3xl font-semibold tracking-tight text-slate-900">
           {score}
