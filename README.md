@@ -41,6 +41,19 @@ Until the real agents are ready, set `SAMPLE_AGENTS=true` in `.env` to run the u
 
 The backend keeps its data in `backend/data/app.db`. Delete that file to start again from the sample data. To try the endpoints in a browser, open http://127.0.0.1:8000/docs and log in with `POST /api/login` first.
 
+## API keys
+
+Put `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` in `.env` (never commit it), then check they work:
+
+```powershell
+.venv\Scripts\python backend/tests/check_keys.py
+```
+
+It makes one Gemini structured JSON call and one ElevenLabs transcription, and prints the limits. On Windows the test audio is made by the built-in speech engine, so it uses no ElevenLabs credit; or pass your own short audio file.
+
+- **Gemini:** the tool picks a current Flash model and falls back to another if one is busy; set `GEMINI_MODEL` in `.env` to choose one. Limits are per project and per model (requests per minute, tokens per minute, requests per day) and change often: see https://aistudio.google.com/rate-limit.
+- **ElevenLabs:** the app only needs a key with the **speech to text** permission (`scribe_v3`). Limits are transcriptions at once, by plan: Free 8, Starter 12, Creator 20, Pro 40, Scale and Business 60; no per-minute limit is documented. A key with `user_read` also lets the tool show your plan and usage.
+
 ## Check
 
 ```powershell
