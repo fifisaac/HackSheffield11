@@ -85,14 +85,22 @@ export type Event = {
     | "system"
     | "coverage"
     | "question_prep"
-    | "timing";
+    | "timing"
+    | "topic_summary";
   message: string;
   at: string;
 };
 
 // ---------- Live check-ins ----------
 
+export const MIN_SHOWN = 5; // counts from 1 to 4 arrive as null: show "fewer than 5"
+
+export type PollMode = "auto_and_suggestions" | "suggestions_only" | "off";
+export type LiveSettings = { lecture_id: string; mode: PollMode };
+
 export type Answer = { response: string; fact_id: string; explanation: string };
+export type Feedback = { explanation: string; quote: string; slide: number | null };
+export type QuestionCheck = { verdict: "pass" | "borderline"; reasons: string[]; ai_reviewed: boolean };
 
 export type CheckInQuestion = {
   id: string;
@@ -102,8 +110,11 @@ export type CheckInQuestion = {
   kind: "multiple_choice" | "true_false";
   item: Item;
   key: Answer; // lecturer only, never sent to students
+  feedback: Feedback; // sent to a student only after they answer
+  check: QuestionCheck;
   source: "slide" | "speech";
   seconds: number;
+  stopped: boolean;
 };
 
 export type Coverage = {
@@ -114,47 +125,87 @@ export type Coverage = {
   on_topic: boolean;
 };
 
-export type Signal = "slide_change" | "slide_covered" | "signpost" | "pause";
+export type Signal = "slide_change" | "slide_covered" | "signpost" | "pause" | "weak_result";
 
 export type PollSuggestion = {
   id: string;
   lecture_id: string;
   question_id: string;
   topic: string;
+  reason: "moment" | "follow_up" | "spoken" | "borderline";
   signals: Signal[];
   alternatives: string[];
   at: string;
+  expires_at: string;
 };
 
 export type Poll = {
   id: string;
   lecture_id: string;
   question_id: string;
-  trigger: "suggested" | "picked" | "ask_now";
+  kind: "auto" | "suggested" | "ask_now";
+  prompt: string;
   sent_at: string;
   closes_at: string;
+  status: "open" | "closed" | "stopped";
 };
 
 export type StudentPoll = { poll_id: string; item: Item; closes_at: string };
 export type PollAnswerIn = { response: string };
+export type PollAnswerOut = { correct: boolean; answer: string; answer_text: string; explanation: string };
+export type PollPress = { user_id: string; poll_id: string; kind: "why" | "confused"; at: string };
 
 export type PollDecision = {
   lecture_id: string;
-  action: "send" | "skip" | "pick_other" | "ask_now";
+  action: "ask" | "edit" | "reject" | "expired" | "ask_now" | "stop";
   suggestion_id: string | null;
   question_id: string | null;
+  poll_id: string | null;
+  edited_text: string | null;
   signals: Signal[];
   seconds_since_last_poll: number | null;
   at: string;
 };
 
-export type PollResult = { poll_id: string; answered: number; correct: number };
+export type PollResult = {
+  poll_id: string;
+  question_id: string;
+  answered: number | null;
+  percent_correct: number | null;
+  options: Record<string, number | null>;
+  why: number | null;
+  confused: number | null;
+  closed: boolean;
+};
+
+export type PollAlert = {
+  lecture_id: string;
+  poll_id: string;
+  question_id: string;
+  reasons: ("low_correct" | "confused")[];
+  percent_correct: number | null;
+  percent_confused: number | null;
+  at: string;
+};
+
+export type TopicSummary = {
+  lecture_id: string;
+  poll_id: string;
+  fact_id: string;
+  text: string;
+  source: "ai" | "template";
+  at: string;
+};
 
 // Messages on WS /api/lectures/{id}/live (binary frames from the browser are 16 kHz mono 16-bit PCM)
-export type LiveIn = { type: "slide"; number: number };
+export type LiveIn = { type: "slide"; number: number } | { type: "mode"; mode: PollMode };
 export type LiveOut =
   | { type: "partial"; text: string }
   | { type: "segment"; segment: TranscriptSegment }
   | { type: "coverage"; coverage: Coverage }
   | { type: "suggestion"; suggestion: PollSuggestion; question: CheckInQuestion }
-  | { type: "poll_results"; result: PollResult };
+  | { type: "suggestion_expired"; suggestion_id: string }
+  | { type: "poll_opened"; poll: Poll }
+  | { type: "poll_results"; result: PollResult }
+  | { type: "alert"; alert: PollAlert }
+  | { type: "summary"; summary: TopicSummary };

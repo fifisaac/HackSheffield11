@@ -95,3 +95,39 @@ async def _gemini(client: httpx.AsyncClient, model: str, system: str, prompt: st
         parts = r.json()["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
     raise ValueError("still busy after retries")
+
+
+# ---------- Embeddings (coverage matching) ----------
+
+EMBED_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents"
+EMBED_MODEL = "gemini-embedding-001"
+EMBED_DIMS = 768
+EMBED_WAITS = (5, 15, 30, 60)
+
+
+async def embed(texts: list[str]) -> list[list[float]]:
+    """Gemini embeddings, one vector per text (unit length). Raises NoKey without GEMINI_API_KEY,
+    RuntimeError if the call fails."""
+    key = _key("GEMINI_API_KEY")
+    if not key:
+        raise NoKey("GEMINI_API_KEY is not set in .env")
+    model = os.environ.get("GEMINI_EMBED_MODEL", EMBED_MODEL)
+    out: list[list[float]] = []
+    async with httpx.AsyncClient(timeout=TIMEOUT, transport=_transport) as client:
+        for i in range(0, len(texts), 100):  # the API takes up to 100 per call
+            body = {"requests": [{"model": f"models/{model}", "content": {"parts": [{"text": t}]},
+                                  "taskType": "SEMANTIC_SIMILARITY", "outputDimensionality": EMBED_DIMS}
+                                 for t in texts[i : i + 100]]}
+            for attempt in range(len(EMBED_WAITS) + 1):
+                r = await client.post(EMBED_URL.format(model=model), json=body, headers={"x-goog-api-key": key})
+                if r.status_code in (429, 503) and attempt < len(EMBED_WAITS):
+                    await asyncio.sleep(EMBED_WAITS[attempt])  # free tier: per-minute quota
+                    continue
+                if r.status_code >= 400:
+                    raise RuntimeError(f"embedding error {r.status_code}: {r.text[:200]}")
+                break
+            for e in r.json()["embeddings"]:
+                v = e["values"]
+                n = sum(x * x for x in v) ** 0.5 or 1.0
+                out.append([x / n for x in v])
+    return out

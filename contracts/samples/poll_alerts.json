@@ -1,0 +1,14 @@
+[
+  {
+    "lecture_id": "lec_demo",
+    "poll_id": "p3",
+    "question_id": "q4",
+    "reasons": [
+      "low_correct",
+      "confused"
+    ],
+    "percent_correct": 54.3,
+    "percent_confused": 22.9,
+    "at": "2026-11-28T12:31:40Z"
+  }
+]

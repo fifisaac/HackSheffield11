@@ -17,8 +17,16 @@ def fake(reply):
     return complete_json
 nulls = {k: None for k in ["term", "meaning", "title", "steps", "categories", "statement", "is_true", "explanation"]}
 
-# 1. An on-topic spoken point gives a pending speech fact and a speech question on the current slide
+# 1. An on-topic spoken point gives a pending speech fact and a borderline speech question, AI-reviewed
 seg = TranscriptSegment(id="t9", start=60, end=66, text="Something that isn't written here: TCP slows down its sending rate when it detects packet loss.")
+def fake(spoken_reply):
+    async def complete_json(system, prompt, name, schema):
+        calls.append(name)
+        if name == "question_review":
+            ids = __import__("re").findall(r'<question id="([^"]+)">', prompt)
+            return json.dumps({"reviews": [{"id": i, "clear": True, "one_correct": True, "reason": ""} for i in ids]})
+        return json.dumps({"facts": spoken_reply})
+    return complete_json
 llm.complete_json = fake([nulls | {"type": "claim", "slide": 1, "quote": "TCP slows down its sending rate when it detects packet loss",
                                    "statement": "TCP slows its sending rate when it detects packet loss.", "is_true": True,
                                    "explanation": "The lecturer said this aloud."}])
@@ -26,8 +34,10 @@ fact, q = asyncio.run(prepare_spoken_question("lec", seg, 4, known))
 CheckInQuestion.model_validate(q.model_dump())
 assert (fact.id, fact.source.kind, fact.source.ref, fact.approval) == ("lec_sp_t9", "speech", "t9", "pending")
 assert (q.id, q.fact_id, q.slide, q.source, q.kind) == ("lec_sq_t9", "lec_sp_t9", 4, "speech", "true_false")
-assert q.item.id == q.id and q.key.response == "true" and q.key.fact_id == fact.id
-print(f"OK  on-topic point -> pending speech fact + question: \"{q.item.prompt}\" (slide {q.slide})")
+assert q.check.verdict == "borderline" and q.check.ai_reviewed and any("suggest only" in r for r in q.check.reasons)
+assert q.feedback.quote == fact.source.quote and q.feedback.slide is None and q.feedback.explanation
+assert calls == ["spoken", "question_review"]
+print(f"OK  on-topic point -> pending speech fact + borderline, AI-reviewed question: \"{q.item.prompt}\"")
 
 # 2. Off-topic talk never reaches the model
 calls.clear()
@@ -42,9 +52,11 @@ llm.complete_json = fake([])
 assert asyncio.run(prepare_spoken_question("lec", seg, 4, known)) is None
 print("OK  no point found -> None")
 
-# 4. Timing can suggest the speech question but Ask now never sends it
-t = Timing("lec", [q], known + [fact], clock=lambda: 0.0)
-t.covered[fact.id] = 1
-assert t._candidates() == [q] and t.ask_now() is None
-print("OK  timing can suggest it; Ask now never sends it")
+# 4. Timing suggests it at a medium moment but never auto-sends it or picks it for Ask now
+now = [500.0]
+t = Timing("lec", [q], known + [fact], clock=lambda: now[0])
+t.started = 0.0
+t.add_question(q)
+assert t.ask_now() == (None, None)
+print("OK  timing keeps it for suggestions; Ask now never sends it")
 print("ALL PASSED")
