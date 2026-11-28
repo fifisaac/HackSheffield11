@@ -100,4 +100,35 @@ items = ex.RESPONSE_SCHEMA["properties"]["facts"]["items"]
 assert set(items["properties"]) == set(ex._RawFact.model_fields) == set(items["required"])
 assert "$ref" not in json.dumps(ex.RESPONSE_SCHEMA)
 print("OK  schema matches parser, no $refs, all fields required")
+
+# 8. Quotes are matched back to the exact slide text; a missing title falls back to the quote
+deck = [
+    Slide(number=1, text="Scope\n• Block Scope Rule: Identifiers declared inside a block should only be visible (in\nscope) within that block."),
+    Slide(number=2, text="Java – block scoping\nJava enforces strict lexical block scoping.\nDon’t wait to get started!"),
+    Slide(number=3, text="The Binding Spectrum\nDesign time\nCompile time\nRun time"),
+]
+blank = {k: None for k in ex._FIELDS}
+raws = [
+    blank | {"type": "claim", "slide": 1, "statement": "s", "is_true": True, "explanation": "e",  # line break and case
+             "quote": "identifiers declared inside a block should only be visible (in scope)"},
+    blank | {"type": "claim", "slide": 1, "statement": "t", "is_true": True, "explanation": "e",  # wrong slide, plain dash
+             "quote": "Java - block scoping"},
+    blank | {"type": "claim", "slide": 2, "statement": "u", "is_true": False, "explanation": "e",  # straight apostrophe
+             "quote": "Don't wait to get started!"},
+    blank | {"type": "process", "slide": 3, "quote": "The Binding Spectrum", "steps": ["Design time", "Compile time", "Run time"]},
+    blank | {"type": "claim", "slide": 2, "statement": "v", "is_true": True, "explanation": "e",  # on no slide
+             "quote": "Haskell is an imperative language."},
+]
+async def located(prompt): return json.dumps({"facts": raws})
+ex._call_model = located
+got = {f.data.statement if f.type == "claim" else f.data.title: f for f in asyncio.run(ex.extract_facts("l", deck))}
+texts = {str(s.number): s.text for s in deck}
+assert got["s"].source.quote == "Identifiers declared inside a block should only be visible (in\nscope)"
+assert got["t"].source.ref == "2" and got["t"].source.quote == "Java – block scoping"
+assert got["u"].source.quote == "Don’t wait to get started!"
+for k in "stu":
+    assert got[k].source.quote in texts[got[k].source.ref], k  # passes the grounding check exactly
+assert got["v"].source.quote == "Haskell is an imperative language."  # left for the grounding check to reject
+assert got["The Binding Spectrum"].data.steps == ["Design time", "Compile time", "Run time"]
+print("OK  quotes matched to exact slide text, wrong slide fixed, made-up quote left alone, title filled")
 print("ALL PASSED")

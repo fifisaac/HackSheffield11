@@ -35,4 +35,11 @@ try:
     parse_slides(b"not a pdf"); print("FAIL: no error")
 except ValueError as e:
     print("OK  bad input ->", e)
+
+# A footer on every slide (ending in the page number) is removed; slide content is kept
+footed = [p + [f"Autumn 2026 Attendance Code: TB-FL-DD {i}"] for i, p in enumerate(pages, start=1) if p]
+got = parse_slides(make_pdf(footed))
+assert [s.text for s in got] == [s["text"] for s in sample], [s.text for s in got]
+assert parse_slides(make_pdf(footed[:3]))[0].text.endswith("TB-FL-DD 1"), "under 4 pages: left alone"
+print("OK  repeated footer removed; short decks left alone")
 print("ALL PASSED")

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { AnswerOut, Item, Option } from "../shared/contracts";
+import type { AnswerOut, Item, ItemProgress, Option } from "../shared/contracts";
 import type { GameProps } from "../shared/game";
+import { afterPaint, burst, pop, riseIn, shake } from "./motion";
+import { ResultBox, ScoreCard } from "./parts";
 import SourceNote from "./SourceNote";
 import { choiceClass, focusFirst, primaryButton, quietButton, type ChoiceState } from "./ui";
 
@@ -16,9 +18,11 @@ type Props = GameProps & {
   revealText: (answer: string) => string;
   /** Screen-reader words for the right option. */
   answerLabel: string;
+  /** What the score counts, e.g. "Statements". */
+  noun: string;
 };
 
-export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOptions, revealText, answerLabel }: Props) {
+export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOptions, revealText, answerLabel, noun }: Props) {
   const results = new Map(progress.map((p) => [p.item_id, p]));
   const firstOpen = game.items.findIndex((i) => !results.has(i.id));
   const [index, setIndex] = useState(firstOpen === -1 ? game.items.length : firstOpen);
@@ -39,35 +43,37 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
     if (focusTarget !== "next" || done) setFocusTarget(null);
   }, [focusTarget, index, done]);
 
-  if (game.items.length === 0) return <p className="text-slate-500">{empty}</p>;
+  if (game.items.length === 0) return <p className="text-sm text-slate-500">{empty}</p>;
 
   const score = game.items.filter((i) => results.get(i.id)?.result.correct).length;
 
   function go(to: number) {
+    const finishing = to >= game.items.length;
     setIndex(to);
-    setFocusTarget(to >= game.items.length ? "summary" : "item");
+    setFocusTarget(finishing ? "summary" : "item");
+    if (finishing) {
+      afterPaint(() => {
+        const card = summaryRef.current?.closest("[data-score]");
+        riseIn(card);
+        burst(summaryRef.current);
+      });
+    }
   }
 
   if (!item) {
-    return (
-      <div className="space-y-2">
-        <p ref={summaryRef} tabIndex={-1} className="text-slate-900 outline-none">
-          You got {score} of {game.items.length}.
-        </p>
-        <button type="button" onClick={() => go(0)} className={`${quietButton} underline`}>
-          Look back over your answers
-        </button>
-      </div>
-    );
+    return <ScoreCard score={score} total={game.items.length} noun={noun} headingRef={summaryRef} onReview={() => go(0)} />;
   }
 
   const last = index === game.items.length - 1;
 
   return (
     <div>
-      <p className="mb-1 text-xs text-slate-500">
-        {index + 1} of {game.items.length}
-      </p>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-xs font-medium text-slate-500">
+          {index + 1} of {game.items.length}
+        </p>
+        <Dots items={game.items} results={results} current={index} />
+      </div>
       <div ref={itemRef} tabIndex={-1} className="outline-none">
         <Question
           key={item.id}
@@ -85,16 +91,30 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
         />
       </div>
       {done && (
-        <div className="mt-3 flex justify-between">
+        <div className="mt-4 flex items-center justify-between">
           <button type="button" onClick={() => go(index - 1)} disabled={index === 0} className={`${quietButton} disabled:invisible`}>
             ← Back
           </button>
           <button ref={nextRef} type="button" onClick={() => go(index + 1)} className={primaryButton}>
-            {last ? "Finish" : "Next →"}
+            {last ? "See your score" : "Next →"}
           </button>
         </div>
       )}
     </div>
+  );
+}
+
+/** One dot per question. Decoration only: "2 of 5" beside it says the same in words. */
+function Dots({ items, results, current }: { items: Item[]; results: Map<string, ItemProgress>; current: number }) {
+  return (
+    <ol aria-hidden className="flex flex-wrap justify-end gap-1">
+      {items.map((it, i) => {
+        const r = results.get(it.id)?.result;
+        // Right is a filled dot, wrong a hollow ring, so the shape differs as well as the colour.
+        const look = r ? (r.correct ? "bg-emerald-500" : "bg-white ring-[1.5px] ring-inset ring-rose-400") : "bg-slate-200";
+        return <li key={it.id} className={`h-1.5 rounded-full ${look} ${i === current ? "w-4" : "w-1.5"}`} />;
+      })}
+    </ol>
   );
 }
 
@@ -111,6 +131,7 @@ type QuestionProps = {
 function Question({ item, options, chosen, result, revealText, answerLabel, onAnswer }: QuestionProps) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null);
   const finished = result !== null;
   const answerText = options.find((o) => o.id === result?.answer)?.text;
 
@@ -119,7 +140,18 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
     setSending(optionId);
     setError(false);
     try {
-      await onAnswer(optionId);
+      const answered = await onAnswer(optionId);
+      afterPaint(() => {
+        const root = fieldsetRef.current;
+        const picked = root?.querySelector(`[data-option="${CSS.escape(optionId)}"]`);
+        if (answered.correct) {
+          pop(picked);
+        } else {
+          shake(picked);
+          if (answered.answer) pop(root?.querySelector(`[data-option="${CSS.escape(answered.answer)}"]`), 180);
+        }
+        riseIn(root?.querySelector("[data-result]"));
+      });
     } catch {
       setError(true);
     } finally {
@@ -128,8 +160,8 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
   }
 
   return (
-    <fieldset>
-      <legend className="mb-2 text-slate-900">{item.prompt}</legend>
+    <fieldset ref={fieldsetRef}>
+      <legend className="mb-3 text-base font-medium leading-snug text-slate-900">{item.prompt}</legend>
       <div className="grid grid-cols-2 gap-2">
         {options.map((option) => {
           const state: ChoiceState = !finished
@@ -143,14 +175,15 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
             <button
               key={option.id}
               type="button"
+              data-option={option.id}
               onClick={() => choose(option.id)}
               disabled={finished || sending !== null}
               aria-pressed={chosen === option.id}
-              className={choiceClass(state, sending === option.id)}
+              className={`${choiceClass(state, sending === option.id)} flex items-center justify-between gap-2`}
             >
-              {state === "answer" && <span aria-hidden>✓ </span>}
-              {state === "wrong-pick" && <span aria-hidden>✗ </span>}
-              {option.text}
+              <span>{option.text}</span>
+              {state === "answer" && <span aria-hidden>✓</span>}
+              {state === "wrong-pick" && <span aria-hidden>✗</span>}
               {state === "answer" && <span className="sr-only"> ({answerLabel})</span>}
               {state === "wrong-pick" && <span className="sr-only"> (your answer)</span>}
             </button>
@@ -158,17 +191,17 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
         })}
       </div>
 
-      {error && <p className="mt-2 text-xs text-rose-700">That answer did not send. Try again.</p>}
+      {error && <p className="mt-2 text-sm text-rose-700">That answer did not send. Try again.</p>}
 
       <div role="status">
         {finished && (
-          <div className="mt-3">
-            <p className="font-medium text-slate-900">
-              {result.correct ? "✓ Right." : `✗ Not this time${answerText ? `: ${revealText(answerText)}` : "."}`}
-            </p>
-            {result.explanation && <p className="mt-1">{result.explanation}</p>}
+          <ResultBox
+            tone={result.correct ? "right" : "wrong"}
+            title={result.correct ? "Right." : `Not this time${answerText ? `: ${revealText(answerText)}` : "."}`}
+          >
+            {result.explanation && <p>{result.explanation}</p>}
             {result.source && <SourceNote source={result.source} />}
-          </div>
+          </ResultBox>
         )}
       </div>
     </fieldset>
