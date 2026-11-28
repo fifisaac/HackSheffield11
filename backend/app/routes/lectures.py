@@ -40,6 +40,12 @@ async def upload_lecture(
     return lecture
 
 
+@router.get("/lectures", response_model=list[m.Lecture])
+def list_lectures() -> list[m.Lecture]:
+    """Every lecture, newest first, at any stage."""
+    return db.list_lectures(newest_first=True)
+
+
 @router.get("/lectures/{lecture_id}", response_model=m.Lecture)
 def get_lecture(lecture_id: str) -> m.Lecture:
     return _lecture_or_404(lecture_id)
