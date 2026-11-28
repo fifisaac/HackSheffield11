@@ -23,6 +23,7 @@ from app import security
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "contracts" / "samples"
 DEMO_LECTURE = "lec_demo"
+DEMO_LECTURER = "u_lec"  # owns the demo lecture, and any lecture made before owners were recorded
 
 FactAdapter: TypeAdapter[m.Fact] = TypeAdapter(m.Fact)
 
@@ -33,7 +34,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lectures (
-    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, doc TEXT NOT NULL, pdf BLOB);
+    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, doc TEXT NOT NULL, pdf BLOB, lecturer_id TEXT);
 CREATE TABLE IF NOT EXISTS slides (
     lecture_id TEXT NOT NULL, number INTEGER NOT NULL, doc TEXT NOT NULL,
     PRIMARY KEY (lecture_id, number));
@@ -107,14 +108,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if column not in columns:
             conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users (username)")
+    # Lecture owners: lectures uploaded before owners were recorded go to the demo lecturer.
+    if "lecturer_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(lectures)")}:
+        conn.execute("ALTER TABLE lectures ADD COLUMN lecturer_id TEXT")
+    conn.execute("UPDATE lectures SET lecturer_id = ? WHERE lecturer_id IS NULL", (DEMO_LECTURER,))
 
 
 def _seed(conn: sqlite3.Connection) -> None:
     """Loads contracts/samples/ into an empty database. Users come from demo_accounts.json."""
     lecture = m.Lecture.model_validate(_sample("lecture"))
     conn.execute(
-        "INSERT INTO lectures (id, created_at, doc) VALUES (?, ?, ?)",
-        (lecture.id, now(), _dump(lecture)),
+        "INSERT INTO lectures (id, created_at, doc, lecturer_id) VALUES (?, ?, ?, ?)",
+        (lecture.id, now(), _dump(lecture), DEMO_LECTURER),
     )
     _put_slides(conn, lecture.id, [m.Slide.model_validate(s) for s in _sample("slides")])
     _put_transcript(
@@ -210,14 +215,22 @@ def student_ids() -> set[str]:
 
 # ---------- Lectures ----------
 
-def create_lecture(title: str, pdf: bytes) -> m.Lecture:
+def create_lecture(title: str, pdf: bytes, lecturer_id: str) -> m.Lecture:
+    """A new lecture owned by `lecturer_id`, the lecturer who uploaded it (from the session)."""
     lecture = m.Lecture(id=new_id("lec"), title=title, stage="uploaded")
     with connect() as conn:
         conn.execute(
-            "INSERT INTO lectures (id, created_at, doc, pdf) VALUES (?, ?, ?, ?)",
-            (lecture.id, now(), _dump(lecture), pdf),
+            "INSERT INTO lectures (id, created_at, doc, pdf, lecturer_id) VALUES (?, ?, ?, ?, ?)",
+            (lecture.id, now(), _dump(lecture), pdf, lecturer_id),
         )
     return lecture
+
+
+def lecture_owner(lecture_id: str) -> str | None:
+    """The id of the lecturer who owns the lecture, or None if there is no such lecture."""
+    with connect() as conn:
+        row = conn.execute("SELECT lecturer_id FROM lectures WHERE id = ?", (lecture_id,)).fetchone()
+    return row["lecturer_id"] if row else None
 
 
 def get_lecture(lecture_id: str) -> m.Lecture | None:
@@ -226,10 +239,12 @@ def get_lecture(lecture_id: str) -> m.Lecture | None:
     return m.Lecture.model_validate_json(row["doc"]) if row else None
 
 
-def list_lectures(newest_first: bool = False) -> list[m.Lecture]:
+def list_lectures(newest_first: bool = False, lecturer_id: str | None = None) -> list[m.Lecture]:
+    """All lectures, or only those owned by `lecturer_id`."""
     order = "DESC" if newest_first else "ASC"
+    where, args = ("WHERE lecturer_id = ?", (lecturer_id,)) if lecturer_id else ("", ())
     with connect() as conn:
-        rows = conn.execute(f"SELECT doc FROM lectures ORDER BY created_at {order}, rowid {order}").fetchall()
+        rows = conn.execute(f"SELECT doc FROM lectures {where} ORDER BY created_at {order}, rowid {order}", args).fetchall()
     return [m.Lecture.model_validate_json(r["doc"]) for r in rows]
 
 
