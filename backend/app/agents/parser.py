@@ -36,12 +36,37 @@ def parse_slides(pdf: bytes) -> list[Slide]:
     except (PdfReadError, ValueError, OSError) as exc:
         raise ValueError(f"Could not read PDF: {exc}") from exc
 
-    slides: list[Slide] = []
-    for number, page in enumerate(pages, start=1):
+    texts: list[str] = []
+    for page in pages:
         try:
-            text = _clean(page.extract_text() or "")
+            texts.append(_clean(page.extract_text() or ""))
         except Exception:  # one broken page should not lose the rest of the deck
-            text = ""
-        if text:
-            slides.append(Slide(number=number, text=text))
-    return slides
+            texts.append("")
+    texts = _drop_repeated_lines(texts)
+    return [Slide(number=n, text=t) for n, t in enumerate(texts, start=1) if t]
+
+
+_TRAILING_NUMBER = re.compile(r"\s*\d+\s*$")
+REPEAT_SHARE = 0.6  # a line on at least this share of pages is a header or footer
+MIN_PAGES = 4       # too few pages to tell a footer from a repeated point
+
+
+def _line_key(line: str) -> str:
+    """A footer usually ends in the page number, so "Autumn term 3" and "Autumn term 4" match."""
+    return " ".join(_TRAILING_NUMBER.sub("", line).split()).casefold() or "#"
+
+
+def _drop_repeated_lines(texts: list[str]) -> list[str]:
+    """Removes headers and footers that repeat on most pages, such as a module name, an
+    attendance code or a bare page number. They are not lecture content and would end up in facts."""
+    pages = [t for t in texts if t]
+    if len(pages) < MIN_PAGES:
+        return texts
+    counts: dict[str, int] = {}
+    for t in pages:
+        for key in {_line_key(line) for line in t.split("\n")}:
+            counts[key] = counts.get(key, 0) + 1
+    repeated = {k for k, n in counts.items() if n >= REPEAT_SHARE * len(pages)}
+    if not repeated:
+        return texts
+    return ["\n".join(line for line in t.split("\n") if _line_key(line) not in repeated) for t in texts]
