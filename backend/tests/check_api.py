@@ -282,6 +282,25 @@ assert {"awaiting_approval", "ready"} <= {l["stage"] for l in listed}, listed
 check("/api/lectures", None, "get", 403, c=stu)
 print("pipeline ok")
 
+# Lecture owners: a lecturer sees and changes only their own lectures; anyone else's is a 404.
+lec2 = client("lecturer2", "lecturer-demo")
+assert check("/api/lectures", list[m.Lecture], c=lec2).json() == [], "a new lecturer owns nothing yet"
+for path in ("", "/slides", "/transcript", "/facts", "/games", "/dashboard", "/events"):
+    check(L + path, None, "get", 404, c=lec2)
+check(L + "/build", None, "post", 404, c=lec2)
+check(L + "/audio", None, "post", 404, c=lec2, files={"file": ("a.mp3", b"audio")})
+before_f1 = db.get_fact("f1").model_dump()
+check("/api/facts/f1", None, "patch", 404, c=lec2, json={"approval": "rejected"})
+check("/api/games/g_odd", None, "patch", 404, c=lec2, json={"released": False})
+assert db.get_fact("f1").model_dump() == before_f1 and db.get_game("g_odd").released, "nothing changed"
+mine = check("/api/lectures", m.Lecture, "post", c=lec2, files={"file": ("x.pdf", b"%PDF-1.4 fake")}, data={"title": "Mark's lecture"}).json()
+assert [l["id"] for l in check("/api/lectures", list[m.Lecture], c=lec2).json()] == [mine["id"]]
+assert mine["id"] not in [l["id"] for l in check("/api/lectures", list[m.Lecture]).json()], "not in the other lecturer's list"
+check(f"/api/lectures/{mine['id']}", None, "get", 404)  # the first lecturer cannot open it
+assert db.lecture_owner(mine["id"]) == "u_lec2" and db.lecture_owner("lec_demo") == "u_lec"
+assert "lec_demo" in [l["id"] for l in check("/api/student/lectures", list[m.Lecture], c=stu).json()], "students unaffected"
+print("lecture owners ok")
+
 # The approval gate.
 check(NL + "/build", None, "post", 409)  # nothing approved yet
 check(f"/api/facts/{ids[0]}", m.Fact, "patch", json={"approval": "approved"})
@@ -345,7 +364,7 @@ check(NL + "/audio", None, "post", 400, files={"file": ("a.mp3", b"")})
 print("audio ok")
 
 # A restart marks a lecture stuck mid-pipeline as failed, so it does not wait forever.
-stuck = db.create_lecture("Stuck", b"%PDF").id
+stuck = db.create_lecture("Stuck", b"%PDF", "u_lec").id
 db.set_stage(stuck, "extracting")
 db._ready = False  # what a fresh server process does on its first database call
 assert stage(f"/api/lectures/{stuck}") == "failed" and "restart" in log_of(stuck)[-1][2], log_of(stuck)
