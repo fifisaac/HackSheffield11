@@ -78,8 +78,8 @@ function Play({ game }: { game: Game }) {
           Reset
         </button>
       </nav>
-      <section className="rounded border border-slate-200 bg-white p-3">
-        <h1 className="mb-2 font-medium text-slate-900">{game.title}</h1>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h1 className="mb-4 font-semibold text-slate-900">{game.title}</h1>
         <Game key={round} game={studentGame} progress={progress} onAnswer={onAnswer} />
       </section>
     </main>
