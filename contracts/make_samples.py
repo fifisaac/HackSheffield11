@@ -112,6 +112,56 @@ tf = game("g_tf", "true_false", "True or false",
 games = [crossword, odd, sequence, tf]
 public = ("game_id", "type", "title", "items")
 
+
+# ---------- Live check-ins ----------
+
+def question(qid, fid, slide, kind, prompt, options, answer, explanation, source="slide"):
+    return {"id": qid, "lecture_id": LID, "fact_id": fid, "slide": slide, "kind": kind,
+            "item": item(qid, prompt, options), "key": ans(answer, fid, explanation),
+            "source": source, "seconds": 20}
+
+
+questions = [
+    question("q1", "f1", 1, "multiple_choice", "What identifies an application on a host?",
+             [("k31", "Throughput"), ("k74", "Port"), ("k12", "Segment"), ("k58", "Latency")],
+             "k74", "A port is a number that identifies an application on a host."),
+    question("q2", "f8", 4, "true_false", "UDP guarantees that data arrives.", true_false,
+             "false", "UDP does not guarantee delivery."),
+    question("q3", "f6", 2, "multiple_choice", "In the three-way handshake, what does the server reply with?",
+             [("k66", "ACK"), ("k23", "SYN"), ("k90", "SYN-ACK"), ("k45", "FIN")],
+             "k90", "Client sends SYN, the server replies with SYN-ACK, then the client sends ACK."),
+    question("q4", "f7", 3, "multiple_choice", "Which of these is a transport protocol?",
+             [("k17", "HTTP"), ("k82", "DNS"), ("k39", "UDP"), ("k54", "SMTP")],
+             "k39", "TCP and UDP are transport protocols; the others are application protocols."),
+    question("q5", "f12", 4, "true_false", "TCP slows its sending rate when it detects packet loss.", true_false,
+             "true", "The lecturer said this aloud; it is not on the slides.", source="speech"),
+]
+by_q = {q["id"]: q for q in questions}
+
+coverage = [
+    {"lecture_id": LID, "segment_id": "t1", "slide": 4, "fact_ids": [], "on_topic": True},
+    {"lecture_id": LID, "segment_id": "t2", "slide": 4, "fact_ids": ["f12"], "on_topic": True},
+]
+
+suggestions = [
+    {"id": "sg1", "lecture_id": LID, "question_id": "q2", "topic": "TCP and UDP",
+     "signals": ["slide_covered", "pause"], "alternatives": ["q5"], "at": "2026-11-28T12:20:05Z"},
+]
+
+polls = [
+    {"id": "p1", "lecture_id": LID, "question_id": "q2", "trigger": "suggested",
+     "sent_at": "2026-11-28T12:20:09Z", "closes_at": "2026-11-28T12:20:29Z"},
+    {"id": "p2", "lecture_id": LID, "question_id": "q3", "trigger": "ask_now",
+     "sent_at": "2026-11-28T12:22:40Z", "closes_at": "2026-11-28T12:23:00Z"},
+]
+
+decisions = [
+    {"lecture_id": LID, "action": "send", "suggestion_id": "sg1", "question_id": "q2",
+     "signals": ["slide_covered", "pause"], "seconds_since_last_poll": None, "at": "2026-11-28T12:20:09Z"},
+    {"lecture_id": LID, "action": "ask_now", "suggestion_id": None, "question_id": "q3",
+     "signals": [], "seconds_since_last_poll": 151.0, "at": "2026-11-28T12:22:40Z"},
+]
+
 samples = {
     "lecture": {"id": LID, "title": "Transport layer basics", "stage": "ready"},
     "slides": slides,
@@ -141,6 +191,15 @@ samples = {
         {"lecture_id": LID, "stage": "extracting", "agent": "extractor", "message": "Found 12 candidate facts", "at": "2026-11-28T12:00:00Z"},
         {"lecture_id": LID, "stage": "awaiting_approval", "agent": "system", "message": "Waiting for lecturer approval", "at": "2026-11-28T12:00:20Z"},
     ],
+    "questions": questions,
+    "coverage": coverage,
+    "suggestions": suggestions,
+    "polls": polls,
+    "student_poll": {"poll_id": "p1", "item": by_q["q2"]["item"], "closes_at": "2026-11-28T12:20:29Z"},
+    "poll_answer_in": {"response": "false"},
+    "poll_decisions": decisions,
+    "poll_results": [{"poll_id": "p1", "answered": 38, "correct": 29},
+                     {"poll_id": "p2", "answered": 35, "correct": 31}],
 }
 
 OUT.mkdir(exist_ok=True)

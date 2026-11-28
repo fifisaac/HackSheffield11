@@ -52,7 +52,7 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `POST /api/login` | anyone | `LoginIn` | `User`, sets the cookie |
 | `POST /api/logout` | any user | | |
 | `GET /api/me` | any user | | `User` |
-| `GET /api/lectures` | lecturer | | `Lecture[]`, newest first, every stage |
+| `GET /api/lectures` | lecturer | | `Lecture[]`: your own lectures, newest first, every stage |
 | `POST /api/lectures` | lecturer | PDF file, `title` | `Lecture` |
 | `GET /api/lectures/{id}` | lecturer | | `Lecture` |
 | `GET /api/lectures/{id}/events` | lecturer | | stream of `Event` (SSE) |
@@ -70,6 +70,27 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `POST /api/student/games/{id}/open` | student | | records engagement |
 | `POST /api/answers` | student | `AnswerIn` | `AnswerOut` |
 | `GET /api/student/games/{id}/progress` | student | | `ItemProgress[]` |
+
+## Live check-ins
+
+Short polls during the lecture. Questions are prepared before the lecture from approved facts (`CheckInQuestion`), so nothing is generated when one is sent. The live transcript only marks which facts were covered (`Coverage`). Off-topic talk (admin, jokes, stories) never becomes a question.
+
+- The timing agent suggests a poll (`PollSuggestion`): at least 5 minutes apart, never mid-sentence, never during off-topic talk, only for a covered fact with a prepared question.
+- The lecturer sends it, skips it, or picks another. **Ask now** sends the best question for what was just covered at once, ignoring the 5-minute gap.
+- A `speech` question (from a point only said aloud) can be suggested but never sent by Ask now: the lecturer pressing Send is its approval.
+- Every lecturer choice is stored (`PollDecision`). Student answers are stored as `Attempt` rows with `game_id` = the poll id. The lecturer sees class totals only (`PollResult`).
+
+Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames and `{"type":"slide","number":N}` when the slide changes. The server sends `partial`, `segment`, `coverage`, `suggestion` and `poll_results` messages (`LiveOut` in `types.ts`).
+
+| Method and path | Role | Send | Get back |
+|---|---|---|---|
+| `GET /api/lectures/{id}/questions` | lecturer | | `CheckInQuestion[]` |
+| `POST /api/lectures/{id}/polls` | lecturer | `question_id`, `suggestion_id?`, `trigger` | `Poll` |
+| `POST /api/lectures/{id}/suggestions/{sid}/skip` | lecturer | | records a `PollDecision` |
+| `POST /api/lectures/{id}/ask-now` | lecturer | | `Poll` |
+| `GET /api/lectures/{id}/polls` | lecturer | | `Poll[]` and `PollResult[]` |
+| `GET /api/student/lectures/{id}/poll` | student | | `StudentPoll` or `null` |
+| `POST /api/student/polls/{id}/answer` | student | `PollAnswerIn` | `AnswerOut` (one try) |
 
 ## Working agreements
 

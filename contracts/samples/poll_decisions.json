@@ -1,0 +1,23 @@
+[
+  {
+    "lecture_id": "lec_demo",
+    "action": "send",
+    "suggestion_id": "sg1",
+    "question_id": "q2",
+    "signals": [
+      "slide_covered",
+      "pause"
+    ],
+    "seconds_since_last_poll": null,
+    "at": "2026-11-28T12:20:09Z"
+  },
+  {
+    "lecture_id": "lec_demo",
+    "action": "ask_now",
+    "suggestion_id": null,
+    "question_id": "q3",
+    "signals": [],
+    "seconds_since_last_poll": 151.0,
+    "at": "2026-11-28T12:22:40Z"
+  }
+]

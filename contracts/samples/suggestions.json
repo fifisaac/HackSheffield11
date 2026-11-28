@@ -1,0 +1,16 @@
+[
+  {
+    "id": "sg1",
+    "lecture_id": "lec_demo",
+    "question_id": "q2",
+    "topic": "TCP and UDP",
+    "signals": [
+      "slide_covered",
+      "pause"
+    ],
+    "alternatives": [
+      "q5"
+    ],
+    "at": "2026-11-28T12:20:05Z"
+  }
+]

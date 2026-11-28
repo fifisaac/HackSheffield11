@@ -1,0 +1,171 @@
+[
+  {
+    "id": "q1",
+    "lecture_id": "lec_demo",
+    "fact_id": "f1",
+    "slide": 1,
+    "kind": "multiple_choice",
+    "item": {
+      "id": "q1",
+      "prompt": "What identifies an application on a host?",
+      "options": [
+        {
+          "id": "k31",
+          "text": "Throughput"
+        },
+        {
+          "id": "k74",
+          "text": "Port"
+        },
+        {
+          "id": "k12",
+          "text": "Segment"
+        },
+        {
+          "id": "k58",
+          "text": "Latency"
+        }
+      ],
+      "grid": null
+    },
+    "key": {
+      "response": "k74",
+      "fact_id": "f1",
+      "explanation": "A port is a number that identifies an application on a host."
+    },
+    "source": "slide",
+    "seconds": 20
+  },
+  {
+    "id": "q2",
+    "lecture_id": "lec_demo",
+    "fact_id": "f8",
+    "slide": 4,
+    "kind": "true_false",
+    "item": {
+      "id": "q2",
+      "prompt": "UDP guarantees that data arrives.",
+      "options": [
+        {
+          "id": "true",
+          "text": "True"
+        },
+        {
+          "id": "false",
+          "text": "False"
+        }
+      ],
+      "grid": null
+    },
+    "key": {
+      "response": "false",
+      "fact_id": "f8",
+      "explanation": "UDP does not guarantee delivery."
+    },
+    "source": "slide",
+    "seconds": 20
+  },
+  {
+    "id": "q3",
+    "lecture_id": "lec_demo",
+    "fact_id": "f6",
+    "slide": 2,
+    "kind": "multiple_choice",
+    "item": {
+      "id": "q3",
+      "prompt": "In the three-way handshake, what does the server reply with?",
+      "options": [
+        {
+          "id": "k66",
+          "text": "ACK"
+        },
+        {
+          "id": "k23",
+          "text": "SYN"
+        },
+        {
+          "id": "k90",
+          "text": "SYN-ACK"
+        },
+        {
+          "id": "k45",
+          "text": "FIN"
+        }
+      ],
+      "grid": null
+    },
+    "key": {
+      "response": "k90",
+      "fact_id": "f6",
+      "explanation": "Client sends SYN, the server replies with SYN-ACK, then the client sends ACK."
+    },
+    "source": "slide",
+    "seconds": 20
+  },
+  {
+    "id": "q4",
+    "lecture_id": "lec_demo",
+    "fact_id": "f7",
+    "slide": 3,
+    "kind": "multiple_choice",
+    "item": {
+      "id": "q4",
+      "prompt": "Which of these is a transport protocol?",
+      "options": [
+        {
+          "id": "k17",
+          "text": "HTTP"
+        },
+        {
+          "id": "k82",
+          "text": "DNS"
+        },
+        {
+          "id": "k39",
+          "text": "UDP"
+        },
+        {
+          "id": "k54",
+          "text": "SMTP"
+        }
+      ],
+      "grid": null
+    },
+    "key": {
+      "response": "k39",
+      "fact_id": "f7",
+      "explanation": "TCP and UDP are transport protocols; the others are application protocols."
+    },
+    "source": "slide",
+    "seconds": 20
+  },
+  {
+    "id": "q5",
+    "lecture_id": "lec_demo",
+    "fact_id": "f12",
+    "slide": 4,
+    "kind": "true_false",
+    "item": {
+      "id": "q5",
+      "prompt": "TCP slows its sending rate when it detects packet loss.",
+      "options": [
+        {
+          "id": "true",
+          "text": "True"
+        },
+        {
+          "id": "false",
+          "text": "False"
+        }
+      ],
+      "grid": null
+    },
+    "key": {
+      "response": "true",
+      "fact_id": "f12",
+      "explanation": "The lecturer said this aloud; it is not on the slides."
+    },
+    "source": "speech",
+    "seconds": 20
+  }
+]

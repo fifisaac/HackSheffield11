@@ -75,7 +75,86 @@ export type Lecture = { id: string; title: string; stage: Stage };
 export type Event = {
   lecture_id: string;
   stage: Stage;
-  agent: "parser" | "extractor" | "grounding" | "reviewer" | "router" | "builder" | "system";
+  agent:
+    | "parser"
+    | "extractor"
+    | "grounding"
+    | "reviewer"
+    | "router"
+    | "builder"
+    | "system"
+    | "coverage"
+    | "question_prep"
+    | "timing";
   message: string;
   at: string;
 };
+
+// ---------- Live check-ins ----------
+
+export type Answer = { response: string; fact_id: string; explanation: string };
+
+export type CheckInQuestion = {
+  id: string;
+  lecture_id: string;
+  fact_id: string;
+  slide: number;
+  kind: "multiple_choice" | "true_false";
+  item: Item;
+  key: Answer; // lecturer only, never sent to students
+  source: "slide" | "speech";
+  seconds: number;
+};
+
+export type Coverage = {
+  lecture_id: string;
+  segment_id: string;
+  slide: number | null;
+  fact_ids: string[];
+  on_topic: boolean;
+};
+
+export type Signal = "slide_change" | "slide_covered" | "signpost" | "pause";
+
+export type PollSuggestion = {
+  id: string;
+  lecture_id: string;
+  question_id: string;
+  topic: string;
+  signals: Signal[];
+  alternatives: string[];
+  at: string;
+};
+
+export type Poll = {
+  id: string;
+  lecture_id: string;
+  question_id: string;
+  trigger: "suggested" | "picked" | "ask_now";
+  sent_at: string;
+  closes_at: string;
+};
+
+export type StudentPoll = { poll_id: string; item: Item; closes_at: string };
+export type PollAnswerIn = { response: string };
+
+export type PollDecision = {
+  lecture_id: string;
+  action: "send" | "skip" | "pick_other" | "ask_now";
+  suggestion_id: string | null;
+  question_id: string | null;
+  signals: Signal[];
+  seconds_since_last_poll: number | null;
+  at: string;
+};
+
+export type PollResult = { poll_id: string; answered: number; correct: number };
+
+// Messages on WS /api/lectures/{id}/live (binary frames from the browser are 16 kHz mono 16-bit PCM)
+export type LiveIn = { type: "slide"; number: number };
+export type LiveOut =
+  | { type: "partial"; text: string }
+  | { type: "segment"; segment: TranscriptSegment }
+  | { type: "coverage"; coverage: Coverage }
+  | { type: "suggestion"; suggestion: PollSuggestion; question: CheckInQuestion }
+  | { type: "poll_results"; result: PollResult };
