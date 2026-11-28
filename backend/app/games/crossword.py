@@ -18,7 +18,7 @@ import models as m
 MAX_SIZE = 15        # squares across and down; wider is too small to use in the student panel
 MAX_WORDS = 12
 MIN_WORDS = 5        # CONTRACTS.md: 5+ definitions that can interlock
-ATTEMPTS = 200       # random orders tried; the best layout wins
+ATTEMPTS = 2000      # random orders tried within TIME_LIMIT; the best layout wins
 TIME_LIMIT = 0.4     # seconds
 
 rng = random.SystemRandom()
@@ -45,22 +45,42 @@ class Entry:
     fact: m.DefinitionFact
 
 
+MAX_PARTS = 3  # "mutual exclusion lock" is fine; longer phrases make poor crossword answers
+
+
+def term_parts(term: str) -> list[str] | None:
+    """The words of a term that fits a crossword, or None. Spaces and hyphens separate words, as in a
+    newspaper crossword ("critical section" is entered CRITICALSECTION, clued "(8, 7)"). Letters only."""
+    parts = [p for p in re.split(r"[\s\-]+", term.strip()) if p]
+    if not 1 <= len(parts) <= MAX_PARTS or not all(p.isalpha() for p in parts):
+        return None
+    if not 2 <= sum(map(len, parts)) <= MAX_SIZE:
+        return None
+    return parts
+
+
 def choose_words(facts: list[m.DefinitionFact]) -> tuple[list[Entry], list[str]]:
-    """Usable words, and why each other definition was left out."""
+    """Usable words, and why each other definition was left out. A term of several words is joined up,
+    and its word lengths are added to the clue, e.g. "(8, 7)"."""
     entries, notes, seen = [], [], set()
     for f in facts:
-        term, clue = f.data.term.strip(), " ".join(f.data.meaning.split())
-        word = term.upper()
-        if not (len(term) >= 2 and term.isalpha()):
-            notes.append(f"“{term}” is not a single word")
-        elif len(word) > MAX_SIZE:
-            notes.append(f"“{term}” is longer than {MAX_SIZE} letters")
+        term, clue = " ".join(f.data.term.split()), " ".join(f.data.meaning.split())
+        parts = re.split(r"[\s\-]+", term)
+        word = "".join(parts).upper()
+        if not all(p.isalpha() for p in parts if p):
+            notes.append(f"“{term}” has characters other than letters")
+        elif len(parts) > MAX_PARTS:
+            notes.append(f"“{term}” has more than {MAX_PARTS} words")
+        elif term_parts(term) is None:
+            notes.append(f"“{term}” is longer than {MAX_SIZE} letters" if len(word) > MAX_SIZE else f"“{term}” is too short")
         elif word in seen:
             notes.append(f"“{term}” appears twice")
-        elif re.search(rf"\b{re.escape(term)}\b", clue, re.IGNORECASE):
-            notes.append(f"the clue for “{term}” contains the word")
+        elif any(re.search(rf"\b{re.escape(p)}\b", clue, re.IGNORECASE) for p in parts if len(p) >= 4 or len(parts) == 1):
+            notes.append(f"the clue for “{term}” contains the answer")
         else:
             seen.add(word)
+            if len(parts) > 1:
+                clue = f"{clue} ({', '.join(str(len(p)) for p in parts)})"
             entries.append(Entry(word, clue, f))
     return entries, notes
 
@@ -73,6 +93,14 @@ class Grid:
         self.dirs: dict[Cell, set[bool]] = {}  # directions of the words through each square
         self.placed: list[Placed] = []
         self.crossings = 0
+
+    def copy(self) -> "Grid":
+        g = Grid()
+        g.letters = dict(self.letters)
+        g.dirs = {cell: set(d) for cell, d in self.dirs.items()}
+        g.placed = list(self.placed)
+        g.crossings = self.crossings
+        return g
 
     def bounds(self, extra: list[Cell] = ()) -> tuple[int, int, int, int]:
         cells = list(self.letters) + list(extra)
@@ -128,31 +156,71 @@ class Grid:
 
 
 def _attempt(words: list[str]) -> Grid:
+    """Each step places whichever waiting word has the best spot overall: most crossings first, so a
+    word that can cross two placed words goes in while it still can, then the squarest, smallest grid."""
     order = sorted(words, key=lambda w: len(w) + rng.random() * 4, reverse=True)
     grid = Grid()
     grid.add(Placed(order[0], 0, 0, rng.random() < 0.5), 0)
     waiting = order[1:]
-    progress = True
-    while waiting and progress and len(grid.placed) < MAX_WORDS:
-        progress = False
-        for word in list(waiting):
-            best = None
+    while waiting and len(grid.placed) < MAX_WORDS:
+        best = None
+        for word in waiting:
             for p in grid.options(word):
                 crossings = grid.fit(p)
                 if crossings is None:
                     continue
                 top, bottom, left, right = grid.bounds(p.cells())
                 h, w = bottom - top + 1, right - left + 1
-                score = (crossings, -max(h, w), -h * w, rng.random())  # grow towards a square
+                score = (crossings, -max(h, w), -h * w, rng.random())
                 if best is None or score > best[0]:
                     best = (score, p, crossings)
-            if best is not None:
-                grid.add(best[1], best[2])
-                waiting.remove(word)
-                progress = True
-                if len(grid.placed) == MAX_WORDS:
-                    break
+        if best is None:
+            break
+        grid.add(best[1], best[2])
+        waiting.remove(best[1].word)
     return grid
+
+
+BEAM = 8  # partial grids kept at each step of the beam search
+
+
+def _beam(words: list[str], first: str, down: bool) -> Grid:
+    """Like _attempt, but keeps the BEAM best partial grids at each step instead of committing to one,
+    so a placement that sets up a later double crossing can survive. Partial grids are ranked by
+    crossings, then the squarest and smallest."""
+    start = Grid()
+    start.add(Placed(first, 0, 0, down), 0)
+    beam = [start]
+    best = start
+    while beam:
+        children: dict[frozenset, tuple] = {}
+        for grid in beam:
+            if len(grid.placed) == MAX_WORDS:
+                continue
+            used = {p.word for p in grid.placed}
+            for word in words:
+                if word in used:
+                    continue
+                for p in grid.options(word):
+                    crossings = grid.fit(p)
+                    if crossings is None:
+                        continue
+                    top, bottom, left, right = grid.bounds(p.cells())
+                    h, w = bottom - top + 1, right - left + 1
+                    key = frozenset(grid.placed) | {p}
+                    score = (grid.crossings + crossings, -max(h, w), -h * w, rng.random())
+                    if key not in children or score > children[key][0]:
+                        children[key] = (score, grid, p, crossings)
+        if not children:
+            break
+        beam = []
+        for score, grid, p, crossings in sorted(children.values(), key=lambda c: c[0], reverse=True)[:BEAM]:
+            child = grid.copy()
+            child.add(p, crossings)
+            beam.append(child)
+        if _score(beam[0]) > _score(best):
+            best = beam[0]
+    return best
 
 
 def _spine_attempt(words: list[str], spine: str) -> Grid:
@@ -187,26 +255,32 @@ def _spine_attempt(words: list[str], spine: str) -> Grid:
 
 
 def _score(grid: Grid) -> tuple:
-    """Most words, then the most square (shortest longest side), then most crossings, then fewest squares."""
+    """Most words, then most crossings, then the most square (shortest longest side), then fewest squares."""
     top, bottom, left, right = grid.bounds()
     h, w = bottom - top + 1, right - left + 1
-    return (len(grid.placed), -max(h, w), grid.crossings, -h * w)
+    return (len(grid.placed), grid.crossings, -max(h, w), -h * w)
 
 
 def lay_out(words: list[str]) -> list[Placed]:
-    """The best grid found for these words. Two kinds of attempt compete on _score: a spine (the
-    longest word across, the others down through it, like the sample) and a general interlocking
-    layout. With enough words the general one wins by being squarer and more crossed, like a real
-    crossword; with few words or one very long word the spine often wins.
+    """The best grid found for these words. Three kinds of attempt compete on _score until TIME_LIMIT:
+    a beam search and a greedy search (both place whichever word crosses the most, growing towards a
+    square) and a spine (the longest word across, the others down through it, like the sample).
     The longest word always ends up across: if it is down, the grid is flipped on its diagonal.
     Starts at (0, 0). Words that cannot cross any other are left out."""
     if not words:
         return []
     spines = sorted(words, key=len, reverse=True)[:3]
+    starts = sorted(words, key=len, reverse=True)
     best, best_score = None, None
     deadline = time.monotonic() + TIME_LIMIT
     for n in range(ATTEMPTS):
-        grid = _spine_attempt(words, spines[(n // 2) % len(spines)]) if n % 2 else _attempt(words)
+        kind = n % 3
+        if kind == 0:  # beam search from a different starting word each time
+            grid = _beam(words, starts[(n // 3) % len(starts)], rng.random() < 0.5)
+        elif kind == 1:
+            grid = _attempt(words)
+        else:
+            grid = _spine_attempt(words, spines[(n // 3) % len(spines)])
         score = _score(grid)
         if (best_score is None or score > best_score) and not _runs_problems(grid.placed):
             best, best_score = grid, score

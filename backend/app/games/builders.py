@@ -98,7 +98,8 @@ async def crossword(lecture_id: str, facts: list[m.DefinitionFact]) -> list[m.Ga
     placed = cw.lay_out(list(by_word))
     left = [w for w in by_word if w not in {p.word for p in placed}]
     if left:
-        notes.append("could not cross the others: " + ", ".join(w.capitalize() for w in left))
+        why = f"over the {cw.MAX_WORDS}-word limit" if len(placed) == cw.MAX_WORDS else "could not cross the others"
+        notes.append(f"{why}: " + ", ".join(w.capitalize() for w in left))
     if notes:
         db.add_event(m.Event(lecture_id=lecture_id, stage="building", agent="builder",
                              message="Crossword left out " + "; ".join(notes), at=db.now()))
