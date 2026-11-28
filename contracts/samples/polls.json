@@ -2,17 +2,31 @@
   {
     "id": "p1",
     "lecture_id": "lec_demo",
-    "question_id": "q2",
-    "trigger": "suggested",
+    "question_id": "q1",
+    "kind": "auto",
+    "prompt": "Which term means: a number that identifies an application on a host?",
     "sent_at": "2026-11-28T12:20:09Z",
-    "closes_at": "2026-11-28T12:20:29Z"
+    "closes_at": "2026-11-28T12:20:29Z",
+    "status": "closed"
   },
   {
     "id": "p2",
     "lecture_id": "lec_demo",
-    "question_id": "q3",
-    "trigger": "ask_now",
-    "sent_at": "2026-11-28T12:22:40Z",
-    "closes_at": "2026-11-28T12:23:00Z"
+    "question_id": "q2",
+    "kind": "ask_now",
+    "prompt": "UDP guarantees that data arrives.",
+    "sent_at": "2026-11-28T12:25:40Z",
+    "closes_at": "2026-11-28T12:26:00Z",
+    "status": "stopped"
+  },
+  {
+    "id": "p3",
+    "lecture_id": "lec_demo",
+    "question_id": "q4",
+    "kind": "suggested",
+    "prompt": "Protocols by layer: which one of these is a transport-layer protocol?",
+    "sent_at": "2026-11-28T12:31:20Z",
+    "closes_at": "2026-11-28T12:31:40Z",
+    "status": "closed"
   }
 ]

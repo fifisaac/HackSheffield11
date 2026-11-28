@@ -7,7 +7,7 @@
     "kind": "multiple_choice",
     "item": {
       "id": "q1",
-      "prompt": "What identifies an application on a host?",
+      "prompt": "Which term means: a number that identifies an application on a host?",
       "options": [
         {
           "id": "k31",
@@ -31,10 +31,21 @@
     "key": {
       "response": "k74",
       "fact_id": "f1",
-      "explanation": "A port is a number that identifies an application on a host."
+      "explanation": "Port: a number that identifies an application on a host."
+    },
+    "feedback": {
+      "explanation": "Port: a number that identifies an application on a host.",
+      "quote": "A port is a number that identifies an application on a host.",
+      "slide": 1
+    },
+    "check": {
+      "verdict": "pass",
+      "reasons": [],
+      "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20
+    "seconds": 20,
+    "stopped": false
   },
   {
     "id": "q2",
@@ -62,8 +73,19 @@
       "fact_id": "f8",
       "explanation": "UDP does not guarantee delivery."
     },
+    "feedback": {
+      "explanation": "UDP does not guarantee delivery.",
+      "quote": "UDP does not guarantee delivery.",
+      "slide": 4
+    },
+    "check": {
+      "verdict": "pass",
+      "reasons": [],
+      "ai_reviewed": true
+    },
     "source": "slide",
-    "seconds": 20
+    "seconds": 20,
+    "stopped": true
   },
   {
     "id": "q3",
@@ -73,23 +95,15 @@
     "kind": "multiple_choice",
     "item": {
       "id": "q3",
-      "prompt": "In the three-way handshake, what does the server reply with?",
+      "prompt": "TCP three-way handshake: what comes straight after \"Client sends SYN\"?",
       "options": [
         {
           "id": "k66",
-          "text": "ACK"
-        },
-        {
-          "id": "k23",
-          "text": "SYN"
+          "text": "Client sends ACK"
         },
         {
           "id": "k90",
-          "text": "SYN-ACK"
-        },
-        {
-          "id": "k45",
-          "text": "FIN"
+          "text": "Server replies with SYN-ACK"
         }
       ],
       "grid": null
@@ -97,10 +111,21 @@
     "key": {
       "response": "k90",
       "fact_id": "f6",
-      "explanation": "Client sends SYN, the server replies with SYN-ACK, then the client sends ACK."
+      "explanation": "TCP three-way handshake: Client sends SYN, then Server replies with SYN-ACK, then Client sends ACK."
+    },
+    "feedback": {
+      "explanation": "TCP three-way handshake: Client sends SYN, then Server replies with SYN-ACK, then Client sends ACK.",
+      "quote": "1. Client sends SYN\n2. Server replies with SYN-ACK\n3. Client sends ACK",
+      "slide": 2
+    },
+    "check": {
+      "verdict": "pass",
+      "reasons": [],
+      "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20
+    "seconds": 20,
+    "stopped": false
   },
   {
     "id": "q4",
@@ -110,7 +135,7 @@
     "kind": "multiple_choice",
     "item": {
       "id": "q4",
-      "prompt": "Which of these is a transport protocol?",
+      "prompt": "Protocols by layer: which of these belongs to Transport?",
       "options": [
         {
           "id": "k17",
@@ -134,10 +159,23 @@
     "key": {
       "response": "k39",
       "fact_id": "f7",
-      "explanation": "TCP and UDP are transport protocols; the others are application protocols."
+      "explanation": "UDP is in Transport. Application: HTTP, SMTP, DNS, FTP."
+    },
+    "feedback": {
+      "explanation": "UDP is in Transport. Application: HTTP, SMTP, DNS, FTP.",
+      "quote": "Transport: TCP, UDP\nApplication: HTTP, SMTP, DNS, FTP",
+      "slide": 3
+    },
+    "check": {
+      "verdict": "borderline",
+      "reasons": [
+        "AI review: TCP is also a correct answer to a reader who misses the word 'which'"
+      ],
+      "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20
+    "seconds": 20,
+    "stopped": false
   },
   {
     "id": "q5",
@@ -165,7 +203,20 @@
       "fact_id": "f12",
       "explanation": "The lecturer said this aloud; it is not on the slides."
     },
+    "feedback": {
+      "explanation": "The lecturer said this aloud; it is not on the slides.",
+      "quote": "TCP slows down its sending rate when it detects packet loss.",
+      "slide": null
+    },
+    "check": {
+      "verdict": "borderline",
+      "reasons": [
+        "Spoken point: suggest only"
+      ],
+      "ai_reviewed": true
+    },
     "source": "speech",
-    "seconds": 20
+    "seconds": 20,
+    "stopped": false
   }
 ]
