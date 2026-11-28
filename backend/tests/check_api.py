@@ -599,18 +599,21 @@ for topic, pairs in LECTURES.items():
 print("real lecture crosswords ok")
 
 # Word choice: letters only, up to 3 words joined as in a newspaper crossword (lengths in the clue),
-# no clue that gives its answer away, no repeats, nothing over 15 letters once joined.
+# no repeats, nothing over 15 letters once joined. A clue that contains its answer has it hidden as ___;
+# only if too little is left (under 3 words) is the word left out.
 entries, notes = cw_layout.choose_words(definitions([
     ("Round trip", "Out and back"), ("Three-way", "Like a SYN, SYN-ACK, ACK handshake"), ("IPv4", "m"), ("TCP/IP", "m"),
     ("Internationalisation", "m"), ("Mutual exclusion lock word", "m"), ("Latency", "Latency is the time taken for data to travel"),
-    ("Race condition", "A bug when threads race each other"), ("Port", "A number"), ("port", "Again"), ("Heap", "Dynamic memory")]))
+    ("Race condition", "A bug when threads race each other"), ("Overflow", "Writing past the end of a buffer: it overflows"),
+    ("Thunk", "thunks"), ("Port", "A number"), ("port", "Again"), ("Heap", "Dynamic memory")]))
 assert [(e.word, e.clue) for e in entries] == [
     ("ROUNDTRIP", "Out and back (5, 4)"), ("THREEWAY", "Like a SYN, SYN-ACK, ACK handshake (5, 3)"),
-    ("PORT", "A number"), ("HEAP", "Dynamic memory")], entries
+    ("LATENCY", "___ is the time taken for data to travel"), ("RACECONDITION", "A bug when threads ___ each other (4, 9)"),
+    ("OVERFLOW", "Writing past the end of a buffer: it ___"), ("PORT", "A number"), ("HEAP", "Dynamic memory")], entries
 assert notes == ["“IPv4” has characters other than letters", "“TCP/IP” has characters other than letters",
                  "“Internationalisation” is longer than 15 letters", "“Mutual exclusion lock word” has more than 3 words",
-                 "the clue for “Latency” contains the answer", "the clue for “Race condition” contains the answer",
-                 "“port” appears twice"], notes
+                 "the clue for “Thunk” is too short once the answer is hidden", "“port” appears twice"], notes
+assert all("latency" not in e.clue.lower() and "race" not in e.clue.lower() and "overflow" not in e.clue.lower() for e in entries)
 # A lecture whose key terms are mostly two words still gets a full crossword.
 MULTI = LECTURES["concurrency"] + [
     ("Critical section", "A block of code that accesses shared mutable state"),

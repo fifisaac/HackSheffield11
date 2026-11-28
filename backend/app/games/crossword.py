@@ -61,9 +61,25 @@ def term_parts(term: str) -> list[str] | None:
     return parts
 
 
+BLANK = "___"
+MIN_CLUE_WORDS = 3  # a clue that is mostly blanks once the answer is hidden teaches nothing
+
+
+def hide_answer(clue: str, parts: list[str]) -> tuple[str, bool]:
+    """The clue with the answer hidden: each word of the term (4+ letters, or the whole term if it is one
+    word), and forms of it such as "overflows", become ___. Also returns whether anything was hidden."""
+    hidden = clue
+    for p in parts:
+        if len(p) >= 4 or len(parts) == 1:
+            hidden = re.sub(rf"\b{re.escape(p)}\w*", BLANK, hidden, flags=re.IGNORECASE)
+    hidden = re.sub(rf"{re.escape(BLANK)}(\s+{re.escape(BLANK)})+", BLANK, hidden)  # "___ ___" -> "___"
+    return hidden, hidden != clue
+
+
 def choose_words(facts: list[m.DefinitionFact]) -> tuple[list[Entry], list[str]]:
     """Usable words, and why each other definition was left out. A term of several words is joined up,
-    and its word lengths are added to the clue, e.g. "(8, 7)"."""
+    and its word lengths are added to the clue, e.g. "(8, 7)". A clue that contains its answer has the
+    answer hidden as ___ rather than the word being left out."""
     entries, notes, seen = [], [], set()
     for f in facts:
         term, clue = " ".join(f.data.term.split()), " ".join(f.data.meaning.split())
@@ -77,9 +93,10 @@ def choose_words(facts: list[m.DefinitionFact]) -> tuple[list[Entry], list[str]]
             notes.append(f"“{term}” is longer than {MAX_SIZE} letters" if len(word) > MAX_SIZE else f"“{term}” is too short")
         elif word in seen:
             notes.append(f"“{term}” appears twice")
-        elif any(re.search(rf"\b{re.escape(p)}\b", clue, re.IGNORECASE) for p in parts if len(p) >= 4 or len(parts) == 1):
-            notes.append(f"the clue for “{term}” contains the answer")
+        elif (hid := hide_answer(clue, parts))[1] and len(re.findall(r"[A-Za-z]{2,}", hid[0].replace(BLANK, ""))) < MIN_CLUE_WORDS:
+            notes.append(f"the clue for “{term}” is too short once the answer is hidden")
         else:
+            clue = hid[0]
             seen.add(word)
             if len(parts) > 1:
                 clue = f"{clue} ({', '.join(str(len(p)) for p in parts)})"
