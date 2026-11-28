@@ -316,10 +316,11 @@ use(review_facts=slow)
 bad, BL = upload("Slow")
 assert stage(BL) == "failed" and log_of(bad)[-1] == ("failed", "reviewer", "Failed: timed out after 0.2 s"), log_of(bad)
 pipeline.AGENT_TIMEOUT = 180.0
-pipeline.get_agents = real_get_agents  # Person A's agents, still stubs on main
+pipeline.get_agents = real_get_agents  # Person A's real agents
 os.environ.pop("SAMPLE_AGENTS", None)
-bad, BL = upload("Stubs")
-assert stage(BL) == "failed" and log_of(bad)[-1][1:] == ("parser", "Failed: not built yet (A1)"), log_of(bad)
+bad, BL = upload("Unreadable")  # the test bytes start with %PDF but are not a real PDF
+last = log_of(bad)[-1]
+assert stage(BL) == "failed" and last[:2] == ("failed", "parser") and last[2].startswith("Failed: ValueError: Could not read PDF"), log_of(bad)
 print("pipeline failures ok")
 
 # Audio: unique segment ids, spoken facts pending and reviewed; a failure does not fail the lecture.
