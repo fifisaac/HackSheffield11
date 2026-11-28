@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
 import { GameIcon } from "../games/icons";
-import { afterPaint, burst, riseIn } from "../games/motion";
+import { burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
 import { StreakBadge, useStreak } from "../games/streak";
 import { focusRing, quietButton } from "../games/ui";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
+import { useSession } from "../shared/session";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
 import LoadError from "./LoadError";
 
@@ -26,19 +27,20 @@ const COUNT_NOUN: Record<GameType, string> = {
 
 // New games are picked up quietly in the background. No sound, pop-up or badge.
 const REFRESH_MS = 30_000;
-const PAUSE_KEY = "student-panel-paused";
+// Kept per student, so someone else logging in on the same computer does not start paused.
+const pauseKey = (userId: string) => `student-panel-paused:${userId}`;
 
-function readPaused(): boolean {
+function readPaused(key: string): boolean {
   try {
-    return localStorage.getItem(PAUSE_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
 
-function writePaused(paused: boolean) {
+function writePaused(key: string, paused: boolean) {
   try {
-    localStorage.setItem(PAUSE_KEY, paused ? "1" : "0");
+    localStorage.setItem(key, paused ? "1" : "0");
   } catch {
     // Storage blocked: pausing still works for this visit.
   }
@@ -49,7 +51,8 @@ export default function StudentPanel() {
   const [title, setTitle] = useState("");
   const [games, setGames] = useState<StudentGame[] | null>(null);
   const [sample, setSample] = useState(false);
-  const [paused, setPaused] = useState(readPaused);
+  const key = pauseKey(useSession().check?.user?.id ?? "guest");
+  const [paused, setPaused] = useState(() => readPaused(key));
   const [open, setOpen] = useState<StudentGame | null>(null);
   // Keyboard focus follows the student into a game and back to the list.
   const gameHeading = useRef<HTMLHeadingElement>(null);
@@ -95,7 +98,7 @@ export default function StudentPanel() {
 
   function togglePause() {
     setPaused((p) => {
-      writePaused(!p);
+      writePaused(key, !p);
       return !p;
     });
   }
@@ -156,13 +159,12 @@ export default function StudentPanel() {
     wasAllDone.current = allDone;
   }, [allLoaded, allDone]);
 
-  useEffect(() => {
+  // Before the browser paints, so the card animates in rather than flashing first.
+  useLayoutEffect(() => {
     if (!celebrate || open || paused) return;
     setCelebrate(false);
-    afterPaint(() => {
-      riseIn(allDoneRef.current);
-      burst(allDoneRef.current, 22);
-    });
+    riseIn(allDoneRef.current);
+    burst(allDoneRef.current, 22);
   }, [celebrate, open, paused]);
 
   return (

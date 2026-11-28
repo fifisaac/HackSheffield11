@@ -2,13 +2,13 @@ import { useMemo, useRef, useState } from "react";
 import type { ItemProgress, StudentGame } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
 import SourceNote from "../SourceNote";
-import { afterPaint, burst, flip, pop, riseIn, shake } from "../motion";
+import { burst, flip, pop, riseIn, shake, useAfterRender } from "../motion";
 import { ResultBox, ScoreCard } from "../parts";
-import { focusRing, primaryButton } from "../ui";
+import { focusRing, primaryButton, secondaryButton } from "../ui";
 
 // Three tries per word: "not quite", then a hint, then the answer and source.
 // Whole words are checked. Solved and revealed words look different. No timer, lives or penalty.
-// Keyboard: the grid is one Tab stop. Arrows move, Space switches across/down, Enter checks the word.
+// Keyboard: the grid is one Tab stop. Arrows move, Space switches across/down, Enter checks the word (or, once it is done, goes to the next clue).
 
 type Direction = "across" | "down";
 type Word = { itemId: string; number: number; direction: Direction; prompt: string; cells: string[] };
@@ -99,6 +99,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const rootRef = useRef<HTMLDivElement>(null);
   const clueRef = useRef<HTMLDivElement>(null);
+  const afterRender = useAfterRender();
 
   const activeWord = layout.words.find((w) => w.itemId === active?.itemId) ?? null;
   const activeCell = activeWord && active ? activeWord.cells[active.index] : null;
@@ -206,7 +207,8 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       erase(cell);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      check();
+      if (activeStatus === "open") check();
+      else goToNext();
     } else if (e.key === " ") {
       e.preventDefault();
       const other = (layout.wordsAt.get(cell) ?? []).find((w) => w.itemId !== activeWord?.itemId);
@@ -217,15 +219,30 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const activeStatus = activeWord ? statusOf(results.get(activeWord.itemId)) : "open";
   const activeLetters = activeWord ? activeWord.cells.map(letterAt) : [];
   const complete = activeLetters.every((l) => l !== "");
+  // The word just tried and marked wrong: checking it again would only use up a try.
+  const lastTry = activeWord ? (results.get(activeWord.itemId)?.last_response ?? "").trim().toUpperCase() : "";
+  const repeat = activeStatus === "open" && complete && lastTry !== "" && activeLetters.join("") === lastTry;
+
+  // The next word still to do, after the active one, for the "Next clue" button.
+  const activeAt = activeWord ? layout.words.indexOf(activeWord) : -1;
+  const nextOpen = [...layout.words.slice(activeAt + 1), ...layout.words.slice(0, Math.max(0, activeAt))].find(
+    (w) => statusOf(results.get(w.itemId)) === "open",
+  );
+
+  function goToNext() {
+    if (!nextOpen) return;
+    const empty = nextOpen.cells.findIndex((c) => letterAt(c) === "");
+    select(nextOpen.itemId, empty === -1 ? 0 : empty);
+  }
 
   async function check() {
-    if (!activeWord || activeStatus !== "open" || !complete || sending) return;
+    if (!activeWord || activeStatus !== "open" || !complete || repeat || sending) return;
     setSending(true);
     setError(false);
     const word = activeWord;
     try {
       const answered = await onAnswer(word.itemId, activeLetters.join(""));
-      afterPaint(() => {
+      afterRender(() => {
         const cells = word.cells.map((c) => inputs.current.get(c));
         if (answered.correct) {
           cells.forEach((el, i) => pop(el, i * 45));
@@ -337,7 +354,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
             (dashed, slanted)
           </span>
         </p>
-        <p id="crossword-help">Type to fill. Arrow keys move, Space switches across and down, Enter checks the word.</p>
+        <p id="crossword-help">Type to fill. Arrow keys move, Space switches across and down, Enter checks the word or goes to the next clue.</p>
       </div>
 
       {activeWord && (
@@ -349,16 +366,17 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
           <Feedback progress={results.get(activeWord.itemId)} />
           {activeStatus === "open" && (
             <div className="mt-3 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={check}
-                disabled={!complete || sending}
-                className={primaryButton}
-              >
+              <button type="button" onClick={check} disabled={!complete || repeat || sending} className={primaryButton}>
                 {sending ? "Checking…" : "Check word"}
               </button>
               {!complete && <span className="text-xs text-slate-500">Fill every square first.</span>}
+              {repeat && <span className="text-xs text-slate-500">Change a letter to try again.</span>}
             </div>
+          )}
+          {activeStatus !== "open" && nextOpen && (
+            <button type="button" onClick={goToNext} className={`${secondaryButton} mt-3`}>
+              Next clue →
+            </button>
           )}
           {error && <p className="mt-1 text-xs text-rose-700">That word did not send. Try again.</p>}
         </div>
@@ -411,7 +429,14 @@ function Feedback({ progress }: { progress: ItemProgress | undefined }) {
   if (!progress) return null;
   const { result } = progress;
   const status = statusOf(progress);
-  if (status === "solved") return <ResultBox tone="right" title="Solved." />;
+  if (status === "solved") {
+    return (
+      <ResultBox tone="right" title="Solved.">
+        {result.explanation && <p>{result.explanation}</p>}
+        {result.source && <SourceNote source={result.source} />}
+      </ResultBox>
+    );
+  }
   if (status === "revealed") {
     return (
       <ResultBox tone="shown" title={<>The answer is {result.answer}.</>}>
