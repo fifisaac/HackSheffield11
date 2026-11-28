@@ -163,9 +163,11 @@ async def _call_model(prompt: str) -> str:
     }
     async with httpx.AsyncClient(timeout=TIMEOUT, transport=_transport) as client:
         r = await client.post(OPENROUTER_URL, json=body, headers={"Authorization": f"Bearer {key}"})
-    if r.status_code in (401, 402, 403):
-        raise RuntimeError(f"OpenRouter refused the request ({r.status_code}): {r.text[:200]}")
-    r.raise_for_status()
+    # Bad key, no credit, or the model blocked by account settings: retrying will not help.
+    if r.status_code in (401, 402, 403, 404):
+        raise RuntimeError(f"OpenRouter refused the request ({r.status_code}): {r.text[:400]}")
+    if r.status_code >= 400:
+        raise ValueError(f"OpenRouter error {r.status_code}: {r.text[:400]}")
     data = r.json()
     if "error" in data:  # OpenRouter can return an error inside a 200
         raise ValueError(f"OpenRouter error: {data['error']}")
