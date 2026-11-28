@@ -672,5 +672,16 @@ print("crossword play ok")
 
 os.environ.pop("SAMPLE_AGENTS")
 
+# ---------- Agent evaluation tool (B5), on the sample agents: no model calls ----------
+sys.path.insert(0, str(REPO / "backend" / "tests"))
+import eval_agents
+evaluated = asyncio.run(eval_agents.main(["--fake", "--decks", "3,4", "--review", "--no-save"]))
+[(deck, runs)] = evaluated.items()  # Lecture 4 is a .pptx, so it is skipped
+r = runs["current"]
+assert deck.startswith("3 ") and "error" not in r, runs
+assert r["definitions"] == 5 and r["fit_crossword"] == 5 and r["placed"] == 5 and "crossword" in r["games"], r
+assert r["bad_quotes"] == 0 and r["reviewer"] == {"pass": r["facts"]}, r
+print("agent evaluation tool ok")
+
 check("/api/lectures/missing", None, "get", 404)
 print("\nAll API checks passed.")
