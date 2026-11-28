@@ -1,0 +1,150 @@
+"""Live check-ins (B8): the question bank in use, polls, totals, alerts and summaries.
+
+One Timing agent per lecture lives in memory (rebuilt on demand, for example after a restart).
+Everything that must survive a restart is in the database: questions, settings, polls with their
+closing time, every lecturer decision, answers (Attempts with game_id = poll id) and presses.
+The lecturer only ever sees totals, and any count from 1 to 4 is sent as null (MIN_SHOWN).
+"""
+
+import time
+from datetime import datetime, timedelta, timezone
+
+import models as m
+from app import db, pipeline
+from app.agents.timing import Timing
+from app.agents.topic_summary import make_alert
+
+
+class Session:
+    """The live state of one lecture."""
+
+    def __init__(self, lecture_id: str, clock=time.monotonic):
+        facts = db.get_facts(lecture_id)
+        self.lecture_id = lecture_id
+        self.timing = Timing(lecture_id, usable_questions(lecture_id, facts), facts, clock=clock,
+                             mode=db.get_live_settings(lecture_id).mode)
+
+
+_sessions: dict[str, Session] = {}
+
+
+def session(lecture_id: str) -> Session:
+    if lecture_id not in _sessions:
+        _sessions[lecture_id] = Session(lecture_id)
+    return _sessions[lecture_id]
+
+
+def reset(lecture_id: str) -> None:
+    """Forget the live state, for example when the question bank changes."""
+    _sessions.pop(lecture_id, None)
+
+
+def usable_questions(lecture_id: str, facts: list[m.Fact] | None = None) -> list[m.CheckInQuestion]:
+    """Questions whose fact still exists and was not rejected by the lecturer."""
+    facts = {f.id: f for f in (facts if facts is not None else db.get_facts(lecture_id))}
+    return [q for q in db.get_questions(lecture_id)
+            if q.key.fact_id in facts and facts[q.key.fact_id].approval != "rejected"]
+
+
+def _iso(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------- Opening and closing polls ----------
+
+def open_poll(lecture_id: str, question: m.CheckInQuestion, kind: str, prompt: str | None = None) -> m.Poll | None:
+    """Sends a question to the students now, or returns None if a poll is already open.
+    A spoken-point question can only ever be sent from its own suggestion card."""
+    if question.source == "speech" and kind != "suggested":
+        raise ValueError("a question about a point only said aloud can only be suggested")
+    start = datetime.now(timezone.utc)
+    poll = m.Poll(id=db.new_id("poll"), lecture_id=lecture_id, question_id=question.id, kind=kind,
+                  prompt=prompt or question.item.prompt, sent_at=_iso(start),
+                  closes_at=_iso(start + timedelta(seconds=question.seconds)))
+    if not db.open_poll_if_none(poll):
+        return None
+    session(lecture_id).timing.opened(question.id)
+    return poll
+
+
+def open_now(lecture_id: str) -> m.Poll | None:
+    return next((p for p in db.get_polls(lecture_id) if p.status == "open"), None)
+
+
+async def close_due(lecture_id: str | None = None) -> list[m.Poll]:
+    """Closes every open poll whose time is up. Called before any live route reads or writes polls."""
+    return [p for p in [await close(p.id) for p in db.due_polls(db.now(), lecture_id)] if p]
+
+
+async def close(poll_id: str) -> m.Poll | None:
+    """Closes an open poll (only one caller ever does), then tells timing and writes the summary."""
+    poll = db.set_poll_status(poll_id, "closed")
+    if poll is None:
+        return None
+    answered, correct, confused = raw_counts(poll)
+    session(poll.lecture_id).timing.closed(poll.question_id, answered, correct, confused)
+    question, fact = db.get_question(poll.question_id), None
+    if question is not None:
+        fact = db.get_fact(question.key.fact_id)
+    if question is not None and fact is not None:
+        try:
+            summary = await pipeline.get_agents().summarise(poll.lecture_id, stats(poll), question, fact)
+        except Exception as e:  # noqa: BLE001 - a summary is never worth failing a request for
+            pipeline.log(poll.lecture_id, db.get_lecture(poll.lecture_id).stage, "topic_summary",
+                         f"No summary for poll {poll.id}: {type(e).__name__}")
+            summary = None
+        if summary is not None:
+            db.save_summary(summary)
+            pipeline.log(poll.lecture_id, db.get_lecture(poll.lecture_id).stage, "topic_summary",
+                         f"Summary for poll {poll.id} ({summary.source})")
+    return poll
+
+
+def stop(poll: m.Poll) -> m.Poll | None:
+    """The lecturer stopped a poll early: it closes and its question is never used again."""
+    stopped = db.set_poll_status(poll.id, "stopped")
+    if stopped is None:
+        return None
+    question = db.get_question(poll.question_id)
+    if question is not None:
+        db.update_question(question.model_copy(update={"stopped": True}))
+    db.add_decision(session(poll.lecture_id).timing.stop(poll.question_id, poll.id))
+    return stopped
+
+
+# ---------- Totals (class only) ----------
+
+def _hide(n: int) -> int | None:
+    """Counts from 1 to 4 are never shown; 0 is."""
+    return None if 0 < n < m.MIN_SHOWN else n
+
+
+def raw_counts(poll: m.Poll) -> tuple[int, int, int]:
+    """Answered, correct and Still confused, never sent to anyone as they are."""
+    attempts = db.get_attempts(poll.id)
+    return len(attempts), sum(a.correct for a in attempts), db.press_counts(poll.id).get("confused", 0)
+
+
+def stats(poll: m.Poll) -> m.PollResult:
+    attempts = db.get_attempts(poll.id)
+    question = db.get_question(poll.question_id)
+    options = {o.id: 0 for o in question.item.options} if question else {}
+    for a in attempts:
+        options[a.response] = options.get(a.response, 0) + 1
+    presses = db.press_counts(poll.id)
+    answered, correct = len(attempts), sum(a.correct for a in attempts)
+    return m.PollResult(
+        poll_id=poll.id, question_id=poll.question_id,
+        answered=_hide(answered),
+        percent_correct=round(100 * correct / answered, 1) if answered >= m.MIN_SHOWN else None,
+        options={k: _hide(v) for k, v in options.items()},
+        why=_hide(presses.get("why", 0)), confused=_hide(presses.get("confused", 0)),
+        closed=poll.status != "open",
+    )
+
+
+def check_alert(poll: m.Poll) -> m.PollAlert | None:
+    """The instant alert, the first moment it holds (at most one per poll)."""
+    answered, correct, confused = raw_counts(poll)
+    alert = make_alert(poll.lecture_id, poll.id, poll.question_id, answered, correct, confused)
+    return alert if alert is not None and db.save_alert(alert) else None
