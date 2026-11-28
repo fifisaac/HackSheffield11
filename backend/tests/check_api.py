@@ -525,6 +525,9 @@ defs = {f["id"]: f["data"] for f in facts_of(DL).values() if f["type"] == "defin
 assert sorted(a["response"] for a in cwg["key"].values()) == sorted(d["term"].upper() for d in defs.values()), cwg["key"]
 for i in cwg["items"]:
     assert i["prompt"] == defs[cwg["key"][i["id"]]["fact_id"]]["meaning"], i
+# The longest word always runs across, never down.
+dirs = {cwg["key"][i["id"]]["response"]: i["grid"]["direction"] for i in cwg["items"]}
+assert dirs["ACKNOWLEDGEMENT"] == "across", dirs
 print("sample crossword ok")
 
 # Real definitions from the course's lecture slides (Lectures 3, 7, 8 and 9), until Person A's extractor exists.
@@ -561,6 +564,12 @@ for topic, pairs in LECTURES.items():
     [g] = asyncio.run(game_builders.crossword("x", definitions(pairs)))
     grid_ok(m.Game.model_validate(g).model_dump())
     assert len(g.items) == len(pairs), (topic, len(g.items))
+    longest = max(len(a.response) for a in g.key.values())
+    assert any(i.grid.direction == "across" and i.grid.length == longest for i in g.items), f"{topic}: longest word not across"
+    # With 6 or more words the grid is close to square, like a real crossword.
+    h = 1 + max(i.grid.row + (i.grid.length - 1) * (i.grid.direction == "down") for i in g.items)
+    w = 1 + max(i.grid.col + (i.grid.length - 1) * (i.grid.direction == "across") for i in g.items)
+    assert min(h, w) / max(h, w) >= 0.75, f"{topic}: {h}x{w} is not square enough"
 print("real lecture crosswords ok")
 
 # Word choice: single words only, no clue that gives its answer away, no repeats, nothing over 15 letters.
