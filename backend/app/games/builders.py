@@ -6,6 +6,8 @@ import random
 import secrets
 
 import models as m
+from app import db
+from app.games import crossword as cw
 from app.games.router import MIN_STEPS, odd_groups, squash
 
 MAX_ODD = 8      # questions per odd one out game
@@ -90,8 +92,27 @@ async def true_false(lecture_id: str, facts: list[m.ClaimFact]) -> list[m.Game]:
 
 
 async def crossword(lecture_id: str, facts: list[m.DefinitionFact]) -> list[m.Game]:
-    """Code places the words (B7, #24). Until then the game is skipped with this reason."""
-    raise Skip("the crossword layout is not built yet (B7)")
+    """Code chooses the words and places them so they interlock (B7). Words left out are logged."""
+    entries, notes = cw.choose_words(facts)
+    by_word = {e.word: e for e in entries}
+    placed = cw.lay_out(list(by_word))
+    left = [w for w in by_word if w not in {p.word for p in placed}]
+    if left:
+        notes.append("could not cross the others: " + ", ".join(w.capitalize() for w in left))
+    if notes:
+        db.add_event(m.Event(lecture_id=lecture_id, stage="building", agent="builder",
+                             message="Crossword left out " + "; ".join(notes), at=db.now()))
+    if len(placed) < cw.MIN_WORDS:
+        raise Skip(f"only {len(placed)} of {len(facts)} definitions could be placed so they cross; needs {cw.MIN_WORDS}")
+    items, key = [], {}
+    for number, p in cw.numbered(placed):
+        e = by_word[p.word]
+        slot = m.GridSlot(number=number, row=p.row, col=p.col, direction="down" if p.down else "across", length=len(p.word))
+        item = m.Item(id=rid("x"), prompt=e.clue, grid=slot)
+        items.append(item)
+        key[item.id] = m.Answer(response=p.word, fact_id=e.fact.id)
+    return [m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="crossword", title="Key terms crossword",
+                   items=items, key=key)]
 
 
 BUILDERS = {
