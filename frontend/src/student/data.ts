@@ -1,0 +1,65 @@
+import sampleAnswer from "../../../contracts/samples/answer_out.json";
+import sampleLecture from "../../../contracts/samples/lecture.json";
+import sampleProgress from "../../../contracts/samples/progress.json";
+import sampleGames from "../../../contracts/samples/student_games.json";
+import { api } from "../shared/api";
+import type { AnswerIn, AnswerOut, ItemProgress, Lecture, StudentGame } from "../shared/contracts";
+
+// Until the student routes exist on the backend, fall back to contracts/samples/.
+// `sample` tells the screen which one it got, so it can say so.
+export type Loaded<T> = { data: T; sample: boolean };
+
+async function withSample<T>(load: () => Promise<T>, sample: T): Promise<Loaded<T>> {
+  try {
+    const data = await load();
+    if (data === undefined || data === null) throw new Error("empty response");
+    return { data, sample: false };
+  } catch {
+    return { data: sample, sample: true };
+  }
+}
+
+export function getLectures(): Promise<Loaded<Lecture[]>> {
+  return withSample(() => api<Lecture[]>("/student/lectures"), [sampleLecture as Lecture]);
+}
+
+export function getGames(lectureId: string): Promise<Loaded<StudentGame[]>> {
+  return withSample(
+    () => api<StudentGame[]>(`/student/lectures/${encodeURIComponent(lectureId)}/games`),
+    sampleGames as StudentGame[],
+  );
+}
+
+export function getProgress(gameId: string, sample: boolean): Promise<ItemProgress[]> {
+  if (sample) {
+    const ids = new Set((sampleGames as StudentGame[]).find((g) => g.game_id === gameId)?.items.map((i) => i.id));
+    return Promise.resolve((sampleProgress as ItemProgress[]).filter((p) => ids.has(p.item_id)));
+  }
+  return api<ItemProgress[]>(`/student/games/${encodeURIComponent(gameId)}/progress`);
+}
+
+export async function openGame(gameId: string, sample: boolean): Promise<void> {
+  if (sample) return;
+  // Engagement only; never block the student on it.
+  await api(`/student/games/${encodeURIComponent(gameId)}/open`, { method: "POST" }).catch(() => undefined);
+}
+
+// Sample mode has no answer key in the browser. It plays back the sample replies
+// for 1st, 2nd and 3rd wrong tries, so the wrong-answer flow can be tried.
+const sampleTries = new Map<string, number>();
+
+export function answer(body: AnswerIn, sample: boolean): Promise<AnswerOut> {
+  if (sample) {
+    const replies = sampleAnswer as AnswerOut[];
+    const key = `${body.game_id}/${body.item_id}`;
+    const tries = sampleTries.get(key) ?? 0;
+    sampleTries.set(key, tries + 1);
+    return Promise.resolve(replies[Math.min(tries, replies.length - 1)]);
+  }
+  return api<AnswerOut>("/answers", { method: "POST", body: JSON.stringify(body) });
+}
+
+/** An item is finished when it was answered correctly or the answer was revealed. */
+export function isFinished(p: ItemProgress): boolean {
+  return p.result.correct || p.result.answer !== null || p.result.tries_left <= 0;
+}
