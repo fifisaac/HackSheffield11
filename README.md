@@ -32,5 +32,6 @@ Open http://localhost:5173. The frontend forwards `/api` to the backend on port 
 
 ```powershell
 .venv\Scripts\python contracts/check.py
+.venv\Scripts\python backend/tests/check_api.py
 npm --prefix frontend run build
 ```
