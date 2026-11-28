@@ -84,6 +84,7 @@ def connect() -> Iterator[sqlite3.Connection]:
             if conn.execute("SELECT COUNT(*) FROM lectures").fetchone()[0] == 0:
                 _seed(conn)
             _sync_accounts(conn)
+            _fail_interrupted(conn)
             _ready = True
         yield conn
         conn.commit()
@@ -235,6 +236,37 @@ def get_pdf(lecture_id: str) -> bytes | None:
     with connect() as conn:
         row = conn.execute("SELECT pdf FROM lectures WHERE id = ?", (lecture_id,)).fetchone()
     return row["pdf"] if row else None
+
+
+def set_stage_if(lecture_id: str, allowed: set[str], stage: m.Stage) -> bool:
+    """Moves the lecture to `stage` only if it is at one of `allowed` now, in one statement,
+    so two requests cannot both pass the check. True if it moved."""
+    marks = ",".join("?" * len(allowed))
+    with connect() as conn:
+        cur = conn.execute(
+            "UPDATE lectures SET doc = json_set(doc, '$.stage', ?) "
+            f"WHERE id = ? AND json_extract(doc, '$.stage') IN ({marks})",
+            (stage, lecture_id, *allowed),
+        )
+        return cur.rowcount == 1
+
+
+# Stages in which an agent is working. Nothing is working when the server starts.
+WORKING_STAGES = ("uploaded", "extracting", "reviewing", "building")
+
+
+def _fail_interrupted(conn: sqlite3.Connection) -> None:
+    """A lecture left in a working stage by a restart would wait forever, so it is marked failed."""
+    marks = ",".join("?" * len(WORKING_STAGES))
+    rows = conn.execute(
+        f"SELECT id FROM lectures WHERE json_extract(doc, '$.stage') IN ({marks})", WORKING_STAGES
+    ).fetchall()
+    for r in rows:
+        conn.execute("UPDATE lectures SET doc = json_set(doc, '$.stage', 'failed') WHERE id = ?", (r["id"],))
+        _put_event(conn, m.Event(
+            lecture_id=r["id"], stage="failed", agent="system",
+            message="Interrupted by a server restart. Upload the slides again.", at=now(),
+        ))
 
 
 def set_stage(lecture_id: str, stage: m.Stage) -> m.Lecture:

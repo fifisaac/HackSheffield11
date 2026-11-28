@@ -37,6 +37,8 @@ Open http://localhost:5173. The frontend forwards `/api` to the backend on port 
 
 The accounts are listed in `backend/app/demo_accounts.json`. Edit names or add and remove accounts there, then restart the backend; the database follows the file. Set `DEMO_PASSWORD` in `.env` to give every account that password instead.
 
+Until the real agents are ready, set `SAMPLE_AGENTS=true` in `.env` to run the upload pipeline on stand-in agents. They ignore the PDF and return the sample slides and facts, so the whole flow can be clicked through. The progress log says when they are in use.
+
 The backend keeps its data in `backend/data/app.db`. Delete that file to start again from the sample data. To try the endpoints in a browser, open http://127.0.0.1:8000/docs and log in with `POST /api/login` first.
 
 ## Check
