@@ -2,15 +2,29 @@
   {
     "id": "sg1",
     "lecture_id": "lec_demo",
-    "question_id": "q2",
-    "topic": "TCP and UDP",
+    "question_id": "q4",
+    "topic": "Protocols by layer",
+    "reason": "borderline",
     "signals": [
-      "slide_covered",
-      "pause"
+      "signpost"
     ],
     "alternatives": [
-      "q5"
+      "q3"
     ],
-    "at": "2026-11-28T12:20:05Z"
+    "at": "2026-11-28T12:31:05Z",
+    "expires_at": "2026-11-28T12:31:35Z"
+  },
+  {
+    "id": "sg2",
+    "lecture_id": "lec_demo",
+    "question_id": "q5",
+    "topic": "TCP slows its sending rate when it detects packet loss.",
+    "reason": "spoken",
+    "signals": [
+      "pause"
+    ],
+    "alternatives": [],
+    "at": "2026-11-28T12:37:10Z",
+    "expires_at": "2026-11-28T12:37:40Z"
   }
 ]
