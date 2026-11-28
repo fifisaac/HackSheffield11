@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { ItemProgress, StudentGame } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
 import SourceNote from "../SourceNote";
+import { ResultBox, ScoreCard } from "../parts";
 import { focusRing, primaryButton } from "../ui";
 
 // Three tries per word: "not quite", then a hint, then the answer and source.
@@ -232,7 +233,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   return (
     <div className="space-y-3">
       <div
-        className="grid gap-px"
+        className="grid gap-[3px]"
         style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
         role="group"
         aria-label="Crossword grid"
@@ -249,21 +250,21 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
           const words = layout.wordsAt.get(cell)!;
           const look =
             lock?.status === "solved"
-              ? "border-2 border-emerald-600 bg-emerald-50 text-emerald-900"
+              ? "border-2 border-emerald-500 bg-emerald-50 text-emerald-900"
               : lock?.status === "revealed"
-                ? "border-dashed border-amber-500 bg-amber-50 italic text-amber-900"
+                ? "border border-dashed border-amber-500 bg-amber-50 italic text-amber-900"
                 : isActive
-                  ? "border-slate-900 bg-sky-100"
+                  ? "border-2 border-indigo-600 bg-indigo-200 text-slate-900"
                   : inActive
-                    ? "border-slate-400 bg-sky-50"
-                    : "border-slate-400 bg-white";
+                    ? "border border-indigo-400 bg-indigo-100 text-slate-900"
+                    : "border border-slate-300 bg-white text-slate-900";
           const label = words
             .map((w) => `${w.number} ${w.direction}, letter ${w.cells.indexOf(cell) + 1} of ${w.cells.length}`)
             .join("; ");
           return (
             <div key={cell} className="relative aspect-square">
               {layout.numbers.has(cell) && (
-                <span className="pointer-events-none absolute left-0.5 top-0 text-[0.5rem] leading-none text-slate-500">
+                <span className="pointer-events-none absolute left-[3px] top-[2px] z-20 text-[0.5rem] font-medium leading-none text-slate-500">
                   {layout.numbers.get(cell)}
                 </span>
               )}
@@ -292,38 +293,36 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                   if (old && letters.length === 2 && letters.toUpperCase().startsWith(old)) letters = letters.slice(1);
                   if (letters) typeLetters(cell, letters);
                 }}
-                className={`h-full w-full rounded-none border p-0 text-center text-[0.7rem] font-semibold uppercase caret-transparent outline-none focus:relative focus:z-10 focus:ring-2 focus:ring-slate-900 sm:text-xs ${look}`}
+                className={`h-full w-full rounded-[4px] p-0 pt-0.5 text-center text-[0.7rem] font-semibold uppercase caret-transparent shadow-sm outline-none transition-colors duration-100 focus:relative focus:z-10 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 motion-reduce:transition-none sm:text-sm ${look}`}
               />
             </div>
           );
         })}
       </div>
 
-      <div className="space-y-0.5 text-xs text-slate-500">
-        <p className="flex flex-wrap gap-x-3">
-          <span>
-            <span className="inline-block h-3 w-3 border-2 border-emerald-600 bg-emerald-50 align-middle" /> solved ✓ (thick
-            border)
+      <div className="space-y-1 text-xs text-slate-500">
+        <p className="flex flex-wrap gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3.5 w-3.5 rounded-[3px] border-2 border-emerald-500 bg-emerald-50" /> Solved ✓
+            (thick border)
           </span>
-          <span>
-            <span className="inline-block h-3 w-3 border border-dashed border-amber-500 bg-amber-50 align-middle" /> shown
-            (dashed, slanted letters)
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3.5 w-3.5 rounded-[3px] border border-dashed border-amber-500 bg-amber-50" /> Shown
+            (dashed, slanted)
           </span>
         </p>
         <p id="crossword-help">Type to fill. Arrow keys move, Space switches across and down, Enter checks the word.</p>
       </div>
 
       {activeWord && (
-        <div className="rounded border border-slate-200 p-2" aria-live="polite">
-          <p className="text-slate-900">
-            <span className="font-semibold">
-              {activeWord.number} {activeWord.direction}
-            </span>{" "}
-            {activeWord.prompt} ({activeWord.cells.length})
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-live="polite">
+          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+            {activeWord.number} {activeWord.direction} · {activeWord.cells.length} letters
           </p>
+          <p className="mt-0.5 text-base font-medium leading-snug text-slate-900">{activeWord.prompt}</p>
           <Feedback progress={results.get(activeWord.itemId)} />
           {activeStatus === "open" && (
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-3 flex items-center gap-3">
               <button
                 type="button"
                 onClick={check}
@@ -340,16 +339,21 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       )}
 
       {allDone && (
-        <p className="text-slate-900">
-          All done: {solved} solved{revealed > 0 && `, ${revealed} shown`}.
-        </p>
+        <ScoreCard
+          score={solved}
+          total={layout.words.length}
+          noun="Words"
+          detail={
+            revealed > 0 && <p className="text-center text-slate-500">{revealed} shown after three tries.</p>
+          }
+        />
       )}
 
-      <div className="grid grid-cols-2 gap-3 text-xs">
+      <div className="grid grid-cols-2 gap-4 text-xs">
         {(["across", "down"] as const).map((direction) => (
           <section key={direction}>
-            <h3 className="mb-1 font-semibold capitalize text-slate-900">{direction}</h3>
-            <ol className="space-y-1">
+            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{direction}</h3>
+            <ol className="space-y-0.5">
               {layout.words
                 .filter((w) => w.direction === direction)
                 .map((w) => {
@@ -359,9 +363,10 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                       <button
                         type="button"
                         onClick={() => select(w.itemId, 0)}
-                        className={`w-full text-left hover:text-slate-900 ${focusRing} ${w.itemId === activeWord?.itemId ? "font-medium text-slate-900" : ""} ${status !== "open" ? "text-slate-400" : ""}`}
+                        className={`w-full rounded-md px-1.5 py-1 text-left leading-snug hover:bg-slate-50 hover:text-slate-900 ${focusRing} ${w.itemId === activeWord?.itemId ? "bg-indigo-50 font-medium text-slate-900" : status !== "open" ? "text-slate-400" : "text-slate-600"}`}
                       >
-                        <span className="font-semibold">{w.number}</span> {w.prompt}
+                        <span className="mr-1 font-semibold text-slate-900">{w.number}</span>
+                        {w.prompt}
                         {status === "solved" && <span className="text-emerald-700"> ✓</span>}
                         {status === "revealed" && <span className="text-amber-700"> (shown)</span>}
                       </button>
@@ -380,18 +385,21 @@ function Feedback({ progress }: { progress: ItemProgress | undefined }) {
   if (!progress) return null;
   const { result } = progress;
   const status = statusOf(progress);
-  if (status === "solved") return <p className="mt-1 text-emerald-700">✓ Solved.</p>;
+  if (status === "solved") return <ResultBox tone="right" title="Solved." />;
   if (status === "revealed") {
     return (
-      <div className="mt-1">
-        <p className="text-amber-800">
-          The answer is <span className="font-semibold">{result.answer}</span>.
-        </p>
-        {result.explanation && <p className="mt-1">{result.explanation}</p>}
+      <ResultBox tone="shown" title={<>The answer is {result.answer}.</>}>
+        {result.explanation && <p>{result.explanation}</p>}
         {result.source && <SourceNote source={result.source} />}
-      </div>
+      </ResultBox>
     );
   }
-  if (result.hint) return <p className="mt-1 text-slate-700">Hint: {result.hint}</p>;
-  return <p className="mt-1 text-slate-700">Not quite. Try again.</p>;
+  if (result.hint) {
+    return (
+      <ResultBox tone="info" title="Not quite. Here's a hint.">
+        <p>{result.hint}</p>
+      </ResultBox>
+    );
+  }
+  return <ResultBox tone="wrong" title="Not quite. Try again." />;
 }
