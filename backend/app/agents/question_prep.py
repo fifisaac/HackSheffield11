@@ -12,7 +12,7 @@ is dropped if its prompt gives the answer away or it would take too long to read
 import random
 import re
 
-from models import Answer, CheckInQuestion, Fact, Item, Option
+from models import Answer, CheckInQuestion, Fact, Item, Option, TranscriptSegment
 
 MAX_PER_FACT = 2
 OPTIONS = 4  # multiple choice: the answer plus up to 3 wrong options
@@ -36,9 +36,11 @@ def _clip(text: str) -> str:
 
 
 class _Builder:
-    def __init__(self, lecture_id: str, facts: list[Fact]):
+    def __init__(self, lecture_id: str, facts: list[Fact], slide: int | None = None, source: str = "slide"):
         self.lecture_id = lecture_id
         self.facts = facts
+        self.slide = slide  # set for spoken points, which have no slide of their own
+        self.source = source
         self.out: list[CheckInQuestion] = []
 
     def _rng(self, fact: Fact, n: int) -> random.Random:
@@ -74,11 +76,11 @@ class _Builder:
             id=qid,
             lecture_id=self.lecture_id,
             fact_id=fact.id,
-            slide=int(fact.source.ref),
+            slide=self.slide if self.slide is not None else int(fact.source.ref),
             kind=kind,
             item=Item(id=qid, prompt=prompt, options=options),
             key=Answer(response=correct, fact_id=fact.id, explanation=why),
-            source="slide",
+            source=self.source,
         )
 
     def add(self, q: CheckInQuestion | None) -> None:
@@ -142,15 +144,47 @@ def prepare_questions(lecture_id: str, facts: list[Fact]) -> list[CheckInQuestio
     usable.sort(key=lambda f: int(f.source.ref))
     b = _Builder(lecture_id, usable)
     for f in usable:
-        others = [o for o in usable if o.id != f.id]
-        if f.type == "definition":
-            made = _definition(b, f, others)
-        elif f.type == "process":
-            made = _process(b, f)
-        elif f.type == "category":
-            made = _category(b, f)
-        else:
-            made = _claim(b, f)
-        for q in [q for q in made if q][:MAX_PER_FACT]:
+        for q in _for_fact(b, f, [o for o in usable if o.id != f.id]):
             b.add(q)
     return b.out
+
+
+def _for_fact(b: _Builder, f: Fact, others: list[Fact]) -> list[CheckInQuestion]:
+    if f.type == "definition":
+        made = _definition(b, f, others)
+    elif f.type == "process":
+        made = _process(b, f)
+    elif f.type == "category":
+        made = _category(b, f)
+    else:
+        made = _claim(b, f)
+    return [q for q in made if q][:MAX_PER_FACT]
+
+
+async def prepare_spoken_question(
+    lecture_id: str, segment: TranscriptSegment, slide: int, facts: list[Fact]
+) -> tuple[Fact, CheckInQuestion] | None:
+    """A8: during the lecture, in the background. For one finished sentence that is on topic
+    but covers no known fact (see coverage.py), find the point it makes and prepare a
+    question about it. Returns the new pending speech fact and its question, or None.
+
+    Uses the strict spoken_facts (A5), so admin, jokes and filler never reach the model and
+    the quote must be found in the sentence. The question is source "speech": it can be
+    suggested to the lecturer, whose Send is its approval, but never sent by Ask now.
+    Store both: the question's fact_id points at the returned fact.
+    """
+    from app.agents.speech import spoken_facts
+
+    found = await spoken_facts(lecture_id, [segment], facts)
+    if not found:
+        return None
+    fact = found[0].model_copy(update={"id": f"{lecture_id}_sp_{segment.id}"})
+    b = _Builder(lecture_id, facts, slide=slide, source="speech")
+    others = [f for f in facts if f.approval == "approved" and f.source.kind == "slide"]
+    made = _for_fact(b, fact, others)
+    if not made:
+        return None
+    q = made[0]
+    qid = f"{lecture_id}_sq_{segment.id}"
+    q = q.model_copy(update={"id": qid, "item": q.item.model_copy(update={"id": qid})})
+    return fact, q
