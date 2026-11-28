@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 19, swept
+assert swept == 20, swept
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -275,6 +275,11 @@ assert db.get_fact("f1").lecture_id == "lec_demo", "a new lecture must not overw
 verdict = {f["source"]["quote"]: f["review"]["verdict"] for f in nf}
 assert verdict == {"A port is a number": "pass", "UDP  does not\nguarantee delivery.": "pass", "Not on any slide": "reject"}, verdict
 assert lid not in [l["id"] for l in check("/api/student/lectures", list[m.Lecture], c=stu).json()]
+# Lecturers can list every lecture, newest first, at any stage; students cannot.
+listed = check("/api/lectures", list[m.Lecture]).json()
+assert listed[0]["id"] == lid and listed[-1]["id"] == "lec_demo", [l["id"] for l in listed]
+assert {"awaiting_approval", "ready"} <= {l["stage"] for l in listed}, listed
+check("/api/lectures", None, "get", 403, c=stu)
 print("pipeline ok")
 
 # The approval gate.
@@ -316,10 +321,11 @@ use(review_facts=slow)
 bad, BL = upload("Slow")
 assert stage(BL) == "failed" and log_of(bad)[-1] == ("failed", "reviewer", "Failed: timed out after 0.2 s"), log_of(bad)
 pipeline.AGENT_TIMEOUT = 180.0
-pipeline.get_agents = real_get_agents  # Person A's agents, still stubs on main
+pipeline.get_agents = real_get_agents  # Person A's real agents
 os.environ.pop("SAMPLE_AGENTS", None)
-bad, BL = upload("Stubs")
-assert stage(BL) == "failed" and log_of(bad)[-1][1:] == ("parser", "Failed: not built yet (A1)"), log_of(bad)
+bad, BL = upload("Unreadable")  # the test bytes start with %PDF but are not a real PDF
+last = log_of(bad)[-1]
+assert stage(BL) == "failed" and last[:2] == ("failed", "parser") and last[2].startswith("Failed: ValueError: Could not read PDF"), log_of(bad)
 print("pipeline failures ok")
 
 # Audio: unique segment ids, spoken facts pending and reviewed; a failure does not fail the lecture.
@@ -369,20 +375,22 @@ def independent_check(g, approved):
     for i in g["items"]:
         a = g["key"][i["id"]]
         assert a["fact_id"] in approved, (g["title"], a)
+        if g["type"] == "crossword":
+            continue  # typed answers; the grid is checked by grid_ok below
         assert a["response"] in {o["id"] for o in i["options"]}, (g["title"], i, a)
         assert len({o["id"] for o in i["options"]}) == len(i["options"]), i
 
 # 11 slide facts from the sample agents, all approved: odd one out and put in order are built;
-# true or false is skipped (4 slide claims) and so is the crossword (B7 not built yet).
+# true or false is skipped (4 slide claims); the crossword is built from the 5 definitions (B7).
 demo_facts = facts_of(DL)
 approve_all(DL)
 built = check(DL + "/build", list[m.Game], "post").json()
 types = sorted(g["type"] for g in built)
-assert types == ["odd_one_out", "sequence"], types
+assert types == ["crossword", "odd_one_out", "sequence"], types
 glog = log_of(demo)
 assert ("building", "router", "Building odd one out, put in order, crossword") in glog, glog
 assert ("building", "router", "Skipped true or false: needs 5 claims; found 4") in glog, glog
-assert ("building", "router", "Skipped crossword: the crossword layout is not built yet (B7)") in glog, glog
+assert not any(a == "router" and "crossword" in msg and msg.startswith("Skipped") for _, a, msg in glog), glog
 for g in built:
     independent_check(g, set(demo_facts))
 
@@ -415,7 +423,7 @@ check(f"/api/facts/{spoken_fact['id']}", m.Fact, "patch", json={"approval": "app
 rebuilt = check(DL + "/build", list[m.Game], "post").json()
 ids_now = {g["game_id"] for g in rebuilt}
 assert odd["game_id"] in ids_now and seq["game_id"] not in ids_now, "released kept, unreleased replaced"
-assert sorted(g["type"] for g in rebuilt) == ["odd_one_out", "odd_one_out", "sequence", "true_false"], rebuilt
+assert sorted(g["type"] for g in rebuilt) == ["crossword", "odd_one_out", "odd_one_out", "sequence", "true_false"], rebuilt
 tf = next(g for g in rebuilt if g["type"] == "true_false")
 independent_check(tf, set(facts_of(DL)))
 assert "Edited by the lecturer: TCP slows down on packet loss." in [i["prompt"] for i in tf["items"]], "edited text must be used"
@@ -455,7 +463,8 @@ assert "odd_one_out" not in route(cats(["a", "b"], ["c"])).build, "2 members is 
 assert "odd_one_out" in route(cats(["a", "b", "c"], ["d"])).build
 assert "odd_one_out" not in route(cats(["a", "b", "c"], ["A "])).build, "a member in both groups cannot be the odd one"
 assert "sequence" not in route(claims(1)).build and "found none" in route(claims(1)).skipped["sequence"]
-assert "crossword" not in route(words("Port", "Segment", "Latency", "Round trip", "Throughput")).build, "two-word terms do not count"
+assert "crossword" not in route(words("Port", "Segment", "Latency", "TCP/IP", "Throughput")).build, "terms with symbols do not count"
+assert "crossword" in route(words("Port", "Segment", "Latency", "Round trip", "Throughput")).build, "joined two-word terms count"
 assert "crossword" in route(words("Port", "Segment", "Latency", "Delay", "Throughput")).build
 assert route([]).skipped.keys() == {"odd_one_out", "sequence", "true_false", "crossword"}
 print("router rules ok")
@@ -469,12 +478,175 @@ async def broken_odd(lecture_id, facts):
 game_builders.BUILDERS["sequence"], game_builders.BUILDERS["odd_one_out"] = boom, broken_odd
 after = check(DL + "/build", list[m.Game], "post").json()
 game_builders.BUILDERS["sequence"], game_builders.BUILDERS["odd_one_out"] = real_seq, real_odd
-assert [g["type"] for g in after if not g["released"]] == ["true_false"], after
+assert sorted(g["type"] for g in after if not g["released"]) == ["true_false"], after  # 2 definitions are not approved here
 glog = [msg for _, agent, msg in log_of(demo) if agent == "builder"]
 assert "Could not build put in order: RuntimeError: model unavailable" in glog, glog
 assert any(msg.startswith("Dropped odd one out") and "answer is not one of its options" in msg for msg in glog), glog
 assert not game_validate.problems(m.Game.model_validate(odd), set(demo_facts))
 print("builder failures ok")
+
+# ---------- Crossword layout and word choice (B7) ----------
+from app.games import crossword as cw_layout
+
+def grid_ok(g):
+    """An independent check of a crossword grid, so the layout code does not check itself."""
+    letters, slots = {}, []
+    for i in g["items"]:
+        s, word = i["grid"], g["key"][i["id"]]["response"]
+        assert i["options"] == [] and word.isalpha() and word.isupper() and len(word) == s["length"], (i, word)
+        d = s["direction"] == "down"
+        cells = [(s["row"] + n * d, s["col"] + n * (not d)) for n in range(len(word))]
+        for cell, ch in zip(cells, word):
+            assert letters.setdefault(cell, ch) == ch, f"clash at {cell}"
+        slots.append(((s["row"], s["col"]), d, word, set(cells), s["number"]))
+    rows = [r for r, _ in letters]; cols = [c for _, c in letters]
+    assert min(rows) == 0 and min(cols) == 0 and max(rows) < 15 and max(cols) < 15, "must start at 0,0 and fit 15x15"
+    runs = set()
+    for d in (False, True):
+        for (r, c) in letters:
+            if (r - d, c - (not d)) in letters: continue
+            word, here = "", (r, c)
+            while here in letters:
+                word += letters[here]; here = (here[0] + d, here[1] + (not d))
+            if len(word) > 1: runs.add(((r, c), d, word))
+    assert runs == {(start, d, w) for start, d, w, _, _ in slots}, f"accidental words: {runs ^ {(a, b, c) for a, b, c, _, _ in slots}}"
+    starts = sorted({start for start, *_ in slots})
+    for start, d, w, _, number in slots:
+        assert number == starts.index(start) + 1, f"{w} numbered {number}"
+    seen, todo = {0}, [0]
+    while todo:
+        a = todo.pop()
+        for b, other in enumerate(slots):
+            if b not in seen and slots[a][3] & other[3]: seen.add(b); todo.append(b)
+    assert len(seen) == len(slots), "every word must be connected"
+    numbers = [(i["grid"]["number"], i["grid"]["direction"] == "down") for i in g["items"]]
+    assert numbers == sorted(numbers), "questions in clue order, across before down"
+
+# The demo lecture's crossword, built from the 5 sample definitions once all are approved again.
+assert any("Skipped crossword: needs 5 definitions whose terms fit a crossword; found 3" in msg for _, _, msg in log_of(demo))
+for f in (some[0], some[1]):
+    check(f"/api/facts/{f['id']}", m.Fact, "patch", json={"approval": "approved"})
+cwg = next(g for g in check(DL + "/build", list[m.Game], "post").json() if g["type"] == "crossword")
+grid_ok(cwg)
+defs = {f["id"]: f["data"] for f in facts_of(DL).values() if f["type"] == "definition"}
+assert sorted(a["response"] for a in cwg["key"].values()) == sorted(d["term"].upper() for d in defs.values()), cwg["key"]
+for i in cwg["items"]:
+    assert i["prompt"] == defs[cwg["key"][i["id"]]["fact_id"]]["meaning"], i
+# The longest word always runs across, never down.
+dirs = {cwg["key"][i["id"]]["response"]: i["grid"]["direction"] for i in cwg["items"]}
+assert dirs["ACKNOWLEDGEMENT"] == "across", dirs
+print("sample crossword ok")
+
+# Real definitions from the course's lecture slides (Lectures 3, 7, 8 and 9), until Person A's extractor exists.
+LECTURES = {
+    "concurrency": [("Mutex", "A synchronization primitive that lets only one thread into a critical section at a time"),
+                    ("Semaphore", "A synchronization primitive maintaining an internal counter of access rights"),
+                    ("Deadlock", "A state where two or more threads are blocked forever, each waiting for another"),
+                    ("Concurrency", "Dealing with many things at once"),
+                    ("Parallelism", "Doing many things at once, at the same instant, on separate cores"),
+                    ("Actor", "An autonomous unit with its own state that communicates only by asynchronous messages"),
+                    ("Channel", "A conduit that processes send messages through without knowing each other's identity")],
+    "memory": [("Stack", "Fast, deterministic LIFO memory managed automatically by frames"),
+               ("Heap", "Memory with a dynamic, unbounded lifetime, managed explicitly or by the runtime"),
+               ("Leak", "Allocated memory that is no longer reachable but was never freed"),
+               ("Tenured", "The old generation, holding objects that survived several young collections"),
+               ("Ownership", "Rust's compile-time rule that removes the need for runtime garbage collection"),
+               ("Sweep", "The collection phase that reclaims every object left unmarked"),
+               ("Eden", "Where new objects are allocated in a generational collector")],
+    "compilers": [("Lexing", "Converting a raw character stream into discrete tokens"),
+                  ("Parsing", "Validating token sequences against context-free structural rules"),
+                  ("Token", "A discrete unit such as a keyword or identifier"),
+                  ("Semantics", "What execution actually means when the program runs"),
+                  ("Syntax", "The structural rules a program's text must follow"),
+                  ("Grammar", "The set of production rules that define valid programs")],
+    "names": [("Block", "A delimited section of code, usually enclosed in curly braces"),
+              ("Binding", "An association between an attribute and an entity"),
+              ("Scope", "The region of source code text over which a name is valid"),
+              ("Lifetime", "The duration of time during execution that storage exists"),
+              ("Shadowing", "When an inner declaration hides an outer variable with the same name"),
+              ("Closure", "A function bundled with the environment it was defined in")],
+}
+def definitions(pairs): return [mk(f"d{n}", "definition", {"term": t, "meaning": mean}) for n, (t, mean) in enumerate(pairs)]
+for topic, pairs in LECTURES.items():
+    [g] = asyncio.run(game_builders.crossword("x", definitions(pairs)))
+    grid_ok(m.Game.model_validate(g).model_dump())
+    assert len(g.items) == len(pairs), (topic, len(g.items))
+    longest = max(len(a.response) for a in g.key.values())
+    assert any(i.grid.direction == "across" and i.grid.length == longest for i in g.items), f"{topic}: longest word not across"
+    # With 6 or more words the grid is close to square, like a real crossword.
+    h = 1 + max(i.grid.row + (i.grid.length - 1) * (i.grid.direction == "down") for i in g.items)
+    w = 1 + max(i.grid.col + (i.grid.length - 1) * (i.grid.direction == "across") for i in g.items)
+    assert min(h, w) / max(h, w) >= 0.75, f"{topic}: {h}x{w} is not square enough"
+print("real lecture crosswords ok")
+
+# Word choice: letters only, up to 3 words joined as in a newspaper crossword (lengths in the clue),
+# no clue that gives its answer away, no repeats, nothing over 15 letters once joined.
+entries, notes = cw_layout.choose_words(definitions([
+    ("Round trip", "Out and back"), ("Three-way", "Like a SYN, SYN-ACK, ACK handshake"), ("IPv4", "m"), ("TCP/IP", "m"),
+    ("Internationalisation", "m"), ("Mutual exclusion lock word", "m"), ("Latency", "Latency is the time taken for data to travel"),
+    ("Race condition", "A bug when threads race each other"), ("Port", "A number"), ("port", "Again"), ("Heap", "Dynamic memory")]))
+assert [(e.word, e.clue) for e in entries] == [
+    ("ROUNDTRIP", "Out and back (5, 4)"), ("THREEWAY", "Like a SYN, SYN-ACK, ACK handshake (5, 3)"),
+    ("PORT", "A number"), ("HEAP", "Dynamic memory")], entries
+assert notes == ["“IPv4” has characters other than letters", "“TCP/IP” has characters other than letters",
+                 "“Internationalisation” is longer than 15 letters", "“Mutual exclusion lock word” has more than 3 words",
+                 "the clue for “Latency” contains the answer", "the clue for “Race condition” contains the answer",
+                 "“port” appears twice"], notes
+# A lecture whose key terms are mostly two words still gets a full crossword.
+MULTI = LECTURES["concurrency"] + [
+    ("Critical section", "A block of code that accesses shared mutable state"),
+    ("Time-slicing", "Interleaving threads on a single core by switching rapidly between them"),
+    ("Context switch", "Saving one thread's state and restoring another's on the same core"),
+    ("Thread pool", "A fixed set of workers that run submitted tasks"),
+    ("Mailbox", "The queue an actor processes its incoming messages from, one at a time")]
+[multi] = asyncio.run(game_builders.crossword("x", definitions(MULTI)))
+grid_ok(multi.model_dump())
+assert len(multi.items) >= 10, len(multi.items)  # random layout: nearly all 12 usable words place
+answers = {multi.key[i.id].response: i.prompt for i in multi.items}
+for joined, lengths in (("CRITICALSECTION", "(8, 7)"), ("TIMESLICING", "(4, 7)"), ("CONTEXTSWITCH", "(7, 6)"), ("THREADPOOL", "(6, 4)")):
+    if joined in answers:
+        assert answers[joined].endswith(lengths), answers[joined]
+assert any(a in answers for a in ("CRITICALSECTION", "TIMESLICING", "CONTEXTSWITCH", "THREADPOOL")), answers
+# Words with no letters in common cannot cross: skipped with a reason.
+try:
+    asyncio.run(game_builders.crossword("x", definitions([(w, "m") for w in ("BBB", "CCC", "DDD", "EEE", "FFF")])))
+    raise AssertionError("should have been skipped")
+except game_builders.Skip as e:
+    assert str(e) == "only 1 of 5 definitions could be placed so they cross; needs 5", e
+# Exactly 5 that cross is enough.
+[five] = asyncio.run(game_builders.crossword("x", definitions(LECTURES["compilers"][:5])))
+assert len(five.items) == 5
+# No fixed cap: with 20 terms, the 18 tried are the 3 longest plus the 15 shortest, and the 15 x 15 grid
+# decides how many fit. The 2 middle-length terms left untried are logged.
+many = LECTURES["concurrency"] + LECTURES["memory"] + LECTURES["names"]
+usable = [e.word for e in cw_layout.choose_words(definitions(many))[0]]
+pool, anchors = cw_layout.pick_pool(usable)
+rest = set(pool) - anchors
+untried = set(usable) - set(pool)
+assert len(usable) == 20 and len(pool) == 18 and len(anchors) == 3 and anchors <= set(pool), (pool, anchors)
+assert {"CONCURRENCY", "PARALLELISM"} <= anchors, anchors  # the two longest terms
+assert min(map(len, anchors)) >= max(map(len, rest | untried)), "anchors are the longest terms"
+assert len(untried) == 2 and min(map(len, untried)) >= max(map(len, rest)), "the rest are the shortest"
+[big] = asyncio.run(game_builders.crossword("x_many", definitions(many)))
+grid_ok(big.model_dump())
+assert len(big.items) > 12, f"no 12-word cap any more, got {len(big.items)}"
+notes = [msg for _, _, msg in log_of("x_many") if msg.startswith("Crossword left out")]
+assert notes and "not tried (at most 18 terms are, favouring the shortest)" in notes[0], notes
+print("crossword word choice ok")
+
+# A student plays the crossword: not quite, hint, solved; then another word right first time.
+check(f"/api/games/{cwg['game_id']}", m.Game, "patch", json={"released": True})
+sg = check(f"/api/student/lectures/{demo}/games", list[m.StudentGame], c=s4)
+cw_student = next(g for g in sg.json() if g["type"] == "crossword")
+assert all("key" not in g for g in sg.json()) and all(i["options"] == [] and i["grid"] for i in cw_student["items"])
+one, two = cwg["items"][0], cwg["items"][1]
+w1, w2 = cwg["key"][one["id"]]["response"], cwg["key"][two["id"]]["response"]
+assert say(s4, cwg["game_id"], one["id"], "x")["tries_left"] == 2
+hinted = say(s4, cwg["game_id"], one["id"], "y")
+assert hinted["hint"].startswith(f"Starts with {w1[0]}. See slide "), hinted
+assert say(s4, cwg["game_id"], one["id"], w1.lower())["correct"]
+assert say(s4, cwg["game_id"], two["id"], w2)["correct"]
+print("crossword play ok")
 
 os.environ.pop("SAMPLE_AGENTS")
 

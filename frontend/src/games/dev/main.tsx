@@ -8,6 +8,7 @@ import facts from "../../../../contracts/samples/facts.json";
 import games from "../../../../contracts/samples/games.json";
 import type { AnswerOut, Fact, Game, GameType, ItemProgress } from "../../shared/contracts";
 import { GAMES } from "..";
+import { StreakBadge, useStreak } from "../streak";
 import "../../index.css";
 
 const TYPED_TRIES = 3;
@@ -54,7 +55,13 @@ function Preview() {
 }
 
 function Play({ game }: { game: Game }) {
-  const { progress, onAnswer, reset } = useSampleServer(game);
+  const { progress, onAnswer: answer, reset } = useSampleServer(game);
+  const { streak, record } = useStreak();
+  const onAnswer = async (itemId: string, response: string) => {
+    const result = await answer(itemId, response);
+    record(result);
+    return result;
+  };
   const [round, setRound] = useState(0);
   const Game = GAMES[game.type];
   // Hand the game only the student fields, as the server would.
@@ -78,8 +85,11 @@ function Play({ game }: { game: Game }) {
           Reset
         </button>
       </nav>
-      <section className="rounded border border-slate-200 bg-white p-3">
-        <h1 className="mb-2 font-medium text-slate-900">{game.title}</h1>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h1 className="font-semibold text-slate-900">{game.title}</h1>
+          <StreakBadge streak={streak} />
+        </div>
         <Game key={round} game={studentGame} progress={progress} onAnswer={onAnswer} />
       </section>
     </main>

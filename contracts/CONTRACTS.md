@@ -18,7 +18,7 @@ Sample data: [samples/](samples/). Build against these until the real thing exis
 
 | Type | Item | Response | Needs (approved) | Status |
 |---|---|---|---|---|
-| `crossword` | a clue and a grid slot | typed word | 5+ definitions with one-word terms that can interlock | agreed |
+| `crossword` | a clue and a grid slot | typed word | 5+ definitions whose terms fit a crossword (letters only; spaces and hyphens dropped, as in a newspaper crossword; at most 15 letters) that can interlock | agreed |
 | `odd_one_out` | four options | option id | one category with 3+ members and another with 1+ | agreed |
 | `sequence` | one step | position id | 1 process (3+ steps) | agreed |
 | `true_false` | a statement | `true` or `false` | 5+ claims | agreed |
@@ -52,6 +52,7 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `POST /api/login` | anyone | `LoginIn` | `User`, sets the cookie |
 | `POST /api/logout` | any user | | |
 | `GET /api/me` | any user | | `User` |
+| `GET /api/lectures` | lecturer | | `Lecture[]`, newest first, every stage |
 | `POST /api/lectures` | lecturer | PDF file, `title` | `Lecture` |
 | `GET /api/lectures/{id}` | lecturer | | `Lecture` |
 | `GET /api/lectures/{id}/events` | lecturer | | stream of `Event` (SSE) |

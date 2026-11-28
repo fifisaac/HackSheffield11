@@ -1,6 +1,7 @@
 """Checks a built game before it is saved (B3). The same rules as contracts/check.py, plus a few per type."""
 
 import models as m
+from app.games import crossword
 
 OPTION_COUNT = {"odd_one_out": 4, "true_false": 2}
 
@@ -15,6 +16,9 @@ def problems(game: m.Game, approved: set[str]) -> list[str]:
         found.append("repeats a question id")
     if set(game.key) != set(ids):
         found.append("answer key does not match the questions")
+    if game.type == "crossword":
+        slots = [(i.grid, game.key[i.id].response) for i in game.items if i.grid and i.id in game.key]
+        found += crossword.grid_problems(slots) if len(slots) == len(game.items) else []
     cells: dict[tuple[int, int], str] = {}
     for item in game.items:
         answer = game.key.get(item.id)
