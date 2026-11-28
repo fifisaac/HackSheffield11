@@ -253,6 +253,182 @@ class Event(Model):
 
     lecture_id: str
     stage: Stage
-    agent: Literal["parser", "extractor", "grounding", "reviewer", "router", "builder", "system"]
+    agent: Literal[
+        "parser", "extractor", "grounding", "reviewer", "router", "builder", "system",
+        "coverage", "question_prep", "timing", "topic_summary",
+    ]
     message: str
     at: str  # ISO 8601, UTC
+
+
+# ---------- Live check-ins ----------
+# Questions are prepared before the lecture from reviewer-approved facts and checked by code
+# and a quick AI clarity review. During the lecture the transcript only marks which facts were
+# covered. The timing agent sends auto polls at strong moments and suggests polls to the
+# lecturer at others. Students get feedback at once; the lecturer only ever sees totals.
+
+MIN_SHOWN = 5  # counts from 1 to 4 are sent as null and shown as "fewer than 5"
+
+PollMode = Literal["auto_and_suggestions", "suggestions_only", "off"]
+
+
+class LiveSettings(Model):
+    lecture_id: str
+    mode: PollMode = "auto_and_suggestions"
+
+
+class Feedback(Model):
+    """Written before class from the reviewer-approved fact. Server only until the student answers."""
+
+    explanation: str  # one or two short sentences on why the right answer is right
+    quote: str  # the fact's quote, exactly as on the slide (or as said, for spoken points)
+    slide: int | None  # the slide it is on; None for a point only said aloud
+
+
+class QuestionCheck(Model):
+    """The automatic check every question gets. Only "pass" questions can be sent as auto polls."""
+
+    verdict: Literal["pass", "borderline"]
+    reasons: list[str]  # why it is borderline; empty for pass
+    ai_reviewed: bool  # false if the AI clarity review could not run (then it is borderline)
+
+
+class CheckInQuestion(Model):
+    """Prepared before the lecture. Stored on the server; `key` and `feedback` never reach
+    students before they answer."""
+
+    id: str
+    lecture_id: str
+    fact_id: str
+    slide: int = Field(ge=1)  # for a spoken point: the slide on screen when it was said
+    kind: Literal["multiple_choice", "true_false"]
+    item: Item  # prompt and options, safe to send to students
+    key: Answer  # the correct option id and the fact id
+    feedback: Feedback
+    check: QuestionCheck
+    source: Literal["slide", "speech"] = "slide"  # speech: only ever suggested, never auto or Ask now
+    seconds: int = Field(default=20, ge=5)
+    stopped: bool = False  # the lecturer stopped a poll of it: never used again
+
+
+class Coverage(Model):
+    """Part of the live transcript matched to the current slide's facts."""
+
+    lecture_id: str
+    segment_id: str  # the last segment the match covers
+    slide: int | None  # the slide it is about, if any
+    fact_ids: list[str]  # facts it covered
+    on_topic: bool  # false for admin, jokes, stories: never becomes a question
+
+
+Signal = Literal["slide_change", "slide_covered", "signpost", "pause", "weak_result"]
+
+
+class PollSuggestion(Model):
+    """Shown to the lecturer as a card: ask, edit, or reject. Expires after about 30 s."""
+
+    id: str
+    lecture_id: str
+    question_id: str
+    topic: str  # the X in "Good moment for a check-in on X?"
+    reason: Literal["moment", "follow_up", "spoken", "borderline"]
+    signals: list[Signal]
+    alternatives: list[str]  # other ready question ids for what was just covered
+    at: str  # ISO 8601, UTC
+    expires_at: str
+
+
+class Poll(Model):
+    """A question sent to the students. At most one is open at a time."""
+
+    id: str
+    lecture_id: str
+    question_id: str
+    kind: Literal["auto", "suggested", "ask_now"]
+    prompt: str  # what the students saw: the lecturer may have edited it
+    sent_at: str
+    closes_at: str
+    status: Literal["open", "closed", "stopped"] = "open"
+
+
+class StudentPoll(Model):
+    """What the student's browser receives. No answer."""
+
+    poll_id: str
+    item: Item
+    closes_at: str
+
+
+class PollAnswerIn(Model):
+    response: str  # the option id
+
+
+class PollAnswerOut(Model):
+    """What the student sees straight after answering."""
+
+    correct: bool
+    answer: str  # the correct option id
+    answer_text: str  # its words, for "The answer is X"
+    explanation: str
+
+
+class PollPress(Model):
+    """A Why? or Still confused press. Stored with the student, like Attempts; the lecturer only
+    sees totals. At most one of each per student per poll."""
+
+    user_id: str  # taken from the login session, never from the browser
+    poll_id: str
+    kind: Literal["why", "confused"]
+    at: str
+
+
+class PollDecision(Model):
+    """Every lecturer action and every expired suggestion, kept so the timing can be tuned."""
+
+    lecture_id: str
+    action: Literal["ask", "edit", "reject", "expired", "ask_now", "stop"]
+    suggestion_id: str | None
+    question_id: str | None
+    poll_id: str | None = None  # for stop
+    edited_text: str | None = None  # for edit: the prompt as the lecturer changed it
+    signals: list[Signal]  # what the timing agent saw at that moment
+    seconds_since_last_poll: float | None
+    at: str
+
+
+class PollResult(Model):
+    """Live poll stats for the lecturer. Class totals only. Answers are stored as Attempts with
+    game_id = poll id and item_id = question id. Any count from 1 to 4 is null ("fewer than 5")."""
+
+    poll_id: str
+    question_id: str
+    answered: int | None
+    percent_correct: float | None  # null until at least 5 have answered
+    options: dict[str, int | None]  # option id -> how many chose it
+    why: int | None
+    confused: int | None
+    closed: bool
+
+
+class PollAlert(Model):
+    """Plain code, the moment it holds: at least 5 answered, and under 60% correct or at least
+    20% pressed Still confused."""
+
+    lecture_id: str
+    poll_id: str
+    question_id: str
+    reasons: list[Literal["low_correct", "confused"]]
+    percent_correct: float | None
+    percent_confused: float | None
+    at: str
+
+
+class TopicSummary(Model):
+    """One or two sentences after a poll closes, only restating its numbers. Never a reason."""
+
+    lecture_id: str
+    poll_id: str
+    fact_id: str
+    text: str
+    source: Literal["ai", "template"]  # template when the AI failed, was slow, or said too much
+    at: str

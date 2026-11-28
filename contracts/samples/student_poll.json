@@ -1,0 +1,27 @@
+{
+  "poll_id": "p3",
+  "item": {
+    "id": "q4",
+    "prompt": "Protocols by layer: which one of these is a transport-layer protocol?",
+    "options": [
+      {
+        "id": "k17",
+        "text": "HTTP"
+      },
+      {
+        "id": "k82",
+        "text": "DNS"
+      },
+      {
+        "id": "k39",
+        "text": "UDP"
+      },
+      {
+        "id": "k54",
+        "text": "SMTP"
+      }
+    ],
+    "grid": null
+  },
+  "closes_at": "2026-11-28T12:31:40Z"
+}

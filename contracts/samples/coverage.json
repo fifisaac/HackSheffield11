@@ -1,0 +1,18 @@
+[
+  {
+    "lecture_id": "lec_demo",
+    "segment_id": "t1",
+    "slide": 4,
+    "fact_ids": [],
+    "on_topic": true
+  },
+  {
+    "lecture_id": "lec_demo",
+    "segment_id": "t2",
+    "slide": 4,
+    "fact_ids": [
+      "f12"
+    ],
+    "on_topic": true
+  }
+]

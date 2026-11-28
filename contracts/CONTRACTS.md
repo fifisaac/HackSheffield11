@@ -71,6 +71,43 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `POST /api/answers` | student | `AnswerIn` | `AnswerOut` |
 | `GET /api/student/games/{id}/progress` | student | | `ItemProgress[]` |
 
+## Live check-ins
+
+Short polls during the lecture. Nothing is generated when a poll is sent.
+
+**Before class (no lecturer step needed).** Every fact the reviewer passed gets 1 to 2 questions (`CheckInQuestion`), each with feedback written from the fact (`Feedback`: an explanation and the slide quote). Each question is checked: code confirms the right answer matches the fact and its quote and that the wrong options are really wrong, then a quick AI review checks it reads clearly. It is marked `pass` or `borderline` (`QuestionCheck`). **Exception to rule 3:** check-in questions use reviewer-passed facts without waiting for lecturer approval; facts the lecturer rejects are never used.
+
+**During class.** The live transcript only marks which facts were covered (`Coverage`). Off-topic talk (admin, jokes, stories) never becomes a question. The lecturer picks a mode (`LiveSettings`): Auto + suggestions, Suggestions only, or Off.
+
+- **Auto polls** go straight to students: `pass` slide questions only, at strong moments (a topic finished, then a pause). Never in Suggestions only or Off.
+- **Suggested polls** go to the lecturer as a card (`PollSuggestion`): after a weak result (a follow-up), at medium moments, for points only said aloud (`speech`, never auto), and for `borderline` questions. The lecturer can ask, edit and ask, or reject. A card expires after about 30 s.
+- **One shared limit:** at most one student poll about every 5 minutes, and never two polls open at once. **Ask now** skips the 5-minute limit but never sends a `speech` question.
+- **Stop poll** closes a poll early and marks its question `stopped`: it is never used again.
+- Every ask, edit (with the edited text), reject, expiry, Ask now and stop is stored (`PollDecision`).
+
+**Feedback and totals.**
+
+- A student answers once and sees `PollAnswerOut` (right or wrong, the answer, the explanation). **Why?** returns the `Feedback` (explanation and slide quote). **Still confused** is a press. Both are stored as `PollPress`.
+- Answers are stored with the student id as `Attempt` rows (`game_id` = poll id, `item_id` = question id), as rule 8 says. **The lecturer only ever sees totals** (`PollResult`), and any count from 1 to 4 is sent as `null` and shown as "fewer than 5" (`MIN_SHOWN`).
+- **Instant alert** (`PollAlert`), plain code: once at least 5 have answered, under 60% correct or at least 20% pressed Still confused.
+- **Topic summary** (`TopicSummary`): when a poll closes and at least 5 answered, 1 to 2 sentences that only restate the numbers, within a few seconds. Written by AI, or by a template if the AI fails, is slow, or says more than the numbers; `source` says which.
+
+Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes and `{"type":"mode","mode":...}`. The server sends `LiveOut` messages (see `types.ts`).
+
+| Method and path | Role | Send | Get back |
+|---|---|---|---|
+| `GET /api/lectures/{id}/questions` | lecturer | | `CheckInQuestion[]` |
+| `PUT /api/lectures/{id}/live-settings` | lecturer | `LiveSettings` | `LiveSettings` |
+| `POST /api/lectures/{id}/suggestions/{sid}/ask` | lecturer | `edited_text?` | `Poll` |
+| `POST /api/lectures/{id}/suggestions/{sid}/reject` | lecturer | | records a `PollDecision` |
+| `POST /api/lectures/{id}/ask-now` | lecturer | | `Poll` (409 while a poll is open) |
+| `POST /api/polls/{id}/stop` | lecturer | | `Poll` (status `stopped`) |
+| `GET /api/lectures/{id}/polls` | lecturer | | `Poll[]`, `PollResult[]`, `PollAlert[]`, `TopicSummary[]` |
+| `GET /api/student/lectures/{id}/poll` | student | | `StudentPoll` or `null` |
+| `POST /api/student/polls/{id}/answer` | student | `PollAnswerIn` | `PollAnswerOut` (one try) |
+| `GET /api/student/polls/{id}/why` | student | | `Feedback`, and records a Why press |
+| `POST /api/student/polls/{id}/confused` | student | | records a Still confused press |
+
 ## Working agreements
 
 - Stack: React and TypeScript, Python and FastAPI, SQLite. Gemini and ElevenLabs.

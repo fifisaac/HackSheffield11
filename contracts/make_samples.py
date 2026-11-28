@@ -112,6 +112,95 @@ tf = game("g_tf", "true_false", "True or false",
 games = [crossword, odd, sequence, tf]
 public = ("game_id", "type", "title", "items")
 
+
+# ---------- Live check-ins ----------
+
+def question(qid, fid, slide, kind, prompt, options, answer, explanation, source="slide", verdict="pass", reasons=()):
+    f = by_id[fid]
+    return {"id": qid, "lecture_id": LID, "fact_id": fid, "slide": slide, "kind": kind,
+            "item": item(qid, prompt, options), "key": ans(answer, fid, explanation),
+            "feedback": {"explanation": explanation, "quote": f["source"]["quote"],
+                         "slide": int(f["source"]["ref"]) if source == "slide" else None},
+            "check": {"verdict": verdict, "reasons": list(reasons), "ai_reviewed": True},
+            "source": source, "seconds": 20, "stopped": False}
+
+
+questions = [
+    question("q1", "f1", 1, "multiple_choice", "Which term means: a number that identifies an application on a host?",
+             [("k31", "Throughput"), ("k74", "Port"), ("k12", "Segment"), ("k58", "Latency")],
+             "k74", "Port: a number that identifies an application on a host."),
+    question("q2", "f8", 4, "true_false", "UDP guarantees that data arrives.", true_false,
+             "false", "UDP does not guarantee delivery."),
+    question("q3", "f6", 2, "multiple_choice", "TCP three-way handshake: what comes straight after \"Client sends SYN\"?",
+             [("k66", "Client sends ACK"), ("k90", "Server replies with SYN-ACK")],
+             "k90", "TCP three-way handshake: Client sends SYN, then Server replies with SYN-ACK, then Client sends ACK."),
+    question("q4", "f7", 3, "multiple_choice", "Protocols by layer: which of these belongs to Transport?",
+             [("k17", "HTTP"), ("k82", "DNS"), ("k39", "UDP"), ("k54", "SMTP")],
+             "k39", "UDP is in Transport. Application: HTTP, SMTP, DNS, FTP.",
+             verdict="borderline", reasons=["AI review: TCP is also a correct answer to a reader who misses the word 'which'"]),
+    question("q5", "f12", 4, "true_false", "TCP slows its sending rate when it detects packet loss.", true_false,
+             "true", "The lecturer said this aloud; it is not on the slides.", source="speech",
+             verdict="borderline", reasons=["Spoken point: suggest only"]),
+]
+by_q = {q["id"]: q for q in questions}
+questions[1]["stopped"] = True  # q2 was stopped by the lecturer below: never used again
+
+coverage = [
+    {"lecture_id": LID, "segment_id": "t1", "slide": 4, "fact_ids": [], "on_topic": True},
+    {"lecture_id": LID, "segment_id": "t2", "slide": 4, "fact_ids": ["f12"], "on_topic": True},
+]
+
+suggestions = [
+    {"id": "sg1", "lecture_id": LID, "question_id": "q4", "topic": "Protocols by layer", "reason": "borderline",
+     "signals": ["signpost"], "alternatives": ["q3"], "at": "2026-11-28T12:31:05Z", "expires_at": "2026-11-28T12:31:35Z"},
+    {"id": "sg2", "lecture_id": LID, "question_id": "q5", "topic": "TCP slows its sending rate when it detects packet loss.",
+     "reason": "spoken", "signals": ["pause"], "alternatives": [], "at": "2026-11-28T12:37:10Z", "expires_at": "2026-11-28T12:37:40Z"},
+]
+
+polls = [
+    {"id": "p1", "lecture_id": LID, "question_id": "q1", "kind": "auto", "prompt": by_q["q1"]["item"]["prompt"],
+     "sent_at": "2026-11-28T12:20:09Z", "closes_at": "2026-11-28T12:20:29Z", "status": "closed"},
+    {"id": "p2", "lecture_id": LID, "question_id": "q2", "kind": "ask_now", "prompt": by_q["q2"]["item"]["prompt"],
+     "sent_at": "2026-11-28T12:25:40Z", "closes_at": "2026-11-28T12:26:00Z", "status": "stopped"},
+    {"id": "p3", "lecture_id": LID, "question_id": "q4", "kind": "suggested",
+     "prompt": "Protocols by layer: which one of these is a transport-layer protocol?",
+     "sent_at": "2026-11-28T12:31:20Z", "closes_at": "2026-11-28T12:31:40Z", "status": "closed"},
+]
+
+decisions = [
+    {"lecture_id": LID, "action": "ask_now", "suggestion_id": None, "question_id": "q2", "poll_id": None, "edited_text": None,
+     "signals": [], "seconds_since_last_poll": 331.0, "at": "2026-11-28T12:25:40Z"},
+    {"lecture_id": LID, "action": "stop", "suggestion_id": None, "question_id": "q2", "poll_id": "p2", "edited_text": None,
+     "signals": [], "seconds_since_last_poll": 6.0, "at": "2026-11-28T12:25:46Z"},
+    {"lecture_id": LID, "action": "edit", "suggestion_id": "sg1", "question_id": "q4", "poll_id": None,
+     "edited_text": "Protocols by layer: which one of these is a transport-layer protocol?",
+     "signals": ["signpost"], "seconds_since_last_poll": 340.0, "at": "2026-11-28T12:31:20Z"},
+    {"lecture_id": LID, "action": "expired", "suggestion_id": "sg2", "question_id": "q5", "poll_id": None, "edited_text": None,
+     "signals": ["pause"], "seconds_since_last_poll": 350.0, "at": "2026-11-28T12:37:40Z"},
+]
+
+poll_answers = [  # Attempts with game_id = poll id, item_id = question id
+    {"user_id": "u_s1", "game_id": "p1", "item_id": "q1", "fact_id": "f1", "response": "k74", "correct": True,
+     "try_number": 1, "at": "2026-11-28T12:20:15Z"},
+]
+poll_presses = [{"user_id": "u_s1", "poll_id": "p3", "kind": "why", "at": "2026-11-28T12:31:45Z"}]
+
+poll_results = [
+    {"poll_id": "p1", "question_id": "q1", "answered": 38, "percent_correct": 84.2,
+     "options": {"k31": None, "k74": 32, "k12": 5, "k58": None}, "why": 6, "confused": None, "closed": True},
+    {"poll_id": "p3", "question_id": "q4", "answered": 35, "percent_correct": 54.3,
+     "options": {"k17": None, "k82": None, "k39": 19, "k54": 12}, "why": 11, "confused": 8, "closed": True},
+]
+alerts = [{"lecture_id": LID, "poll_id": "p3", "question_id": "q4", "reasons": ["low_correct", "confused"],
+           "percent_correct": 54.3, "percent_confused": 22.9, "at": "2026-11-28T12:31:40Z"}]
+summaries = [
+    {"lecture_id": LID, "poll_id": "p1", "fact_id": "f1", "source": "ai", "at": "2026-11-28T12:20:31Z",
+     "text": "Port: 84% of 38 students answered correctly."},
+    {"lecture_id": LID, "poll_id": "p3", "fact_id": "f7", "source": "template", "at": "2026-11-28T12:31:42Z",
+     "text": "Protocols by layer: 54% of 35 answered correctly. Most common wrong answer: SMTP (12). 8 pressed Still confused."},
+]
+
+
 samples = {
     "lecture": {"id": LID, "title": "Transport layer basics", "stage": "ready"},
     "slides": slides,
@@ -141,6 +230,21 @@ samples = {
         {"lecture_id": LID, "stage": "extracting", "agent": "extractor", "message": "Found 12 candidate facts", "at": "2026-11-28T12:00:00Z"},
         {"lecture_id": LID, "stage": "awaiting_approval", "agent": "system", "message": "Waiting for lecturer approval", "at": "2026-11-28T12:00:20Z"},
     ],
+    "questions": questions,
+    "coverage": coverage,
+    "settings": {"lecture_id": LID, "mode": "auto_and_suggestions"},
+    "suggestions": suggestions,
+    "polls": polls,
+    "student_poll": {"poll_id": "p3", "item": by_q["q4"]["item"] | {"prompt": polls[2]["prompt"]}, "closes_at": "2026-11-28T12:31:40Z"},
+    "poll_answer_in": {"response": "k39"},
+    "poll_answer_out": {"correct": True, "answer": "k39", "answer_text": "UDP", "explanation": by_q["q4"]["feedback"]["explanation"]},
+    "poll_feedback": by_q["q4"]["feedback"],
+    "poll_answers": poll_answers,
+    "poll_presses": poll_presses,
+    "poll_decisions": decisions,
+    "poll_results": poll_results,
+    "poll_alerts": alerts,
+    "topic_summaries": summaries,
 }
 
 OUT.mkdir(exist_ok=True)

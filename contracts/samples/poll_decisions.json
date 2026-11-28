@@ -1,0 +1,50 @@
+[
+  {
+    "lecture_id": "lec_demo",
+    "action": "ask_now",
+    "suggestion_id": null,
+    "question_id": "q2",
+    "poll_id": null,
+    "edited_text": null,
+    "signals": [],
+    "seconds_since_last_poll": 331.0,
+    "at": "2026-11-28T12:25:40Z"
+  },
+  {
+    "lecture_id": "lec_demo",
+    "action": "stop",
+    "suggestion_id": null,
+    "question_id": "q2",
+    "poll_id": "p2",
+    "edited_text": null,
+    "signals": [],
+    "seconds_since_last_poll": 6.0,
+    "at": "2026-11-28T12:25:46Z"
+  },
+  {
+    "lecture_id": "lec_demo",
+    "action": "edit",
+    "suggestion_id": "sg1",
+    "question_id": "q4",
+    "poll_id": null,
+    "edited_text": "Protocols by layer: which one of these is a transport-layer protocol?",
+    "signals": [
+      "signpost"
+    ],
+    "seconds_since_last_poll": 340.0,
+    "at": "2026-11-28T12:31:20Z"
+  },
+  {
+    "lecture_id": "lec_demo",
+    "action": "expired",
+    "suggestion_id": "sg2",
+    "question_id": "q5",
+    "poll_id": null,
+    "edited_text": null,
+    "signals": [
+      "pause"
+    ],
+    "seconds_since_last_poll": 350.0,
+    "at": "2026-11-28T12:37:40Z"
+  }
+]
