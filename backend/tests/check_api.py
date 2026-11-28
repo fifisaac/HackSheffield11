@@ -457,7 +457,8 @@ assert "odd_one_out" not in route(cats(["a", "b"], ["c"])).build, "2 members is 
 assert "odd_one_out" in route(cats(["a", "b", "c"], ["d"])).build
 assert "odd_one_out" not in route(cats(["a", "b", "c"], ["A "])).build, "a member in both groups cannot be the odd one"
 assert "sequence" not in route(claims(1)).build and "found none" in route(claims(1)).skipped["sequence"]
-assert "crossword" not in route(words("Port", "Segment", "Latency", "Round trip", "Throughput")).build, "two-word terms do not count"
+assert "crossword" not in route(words("Port", "Segment", "Latency", "TCP/IP", "Throughput")).build, "terms with symbols do not count"
+assert "crossword" in route(words("Port", "Segment", "Latency", "Round trip", "Throughput")).build, "joined two-word terms count"
 assert "crossword" in route(words("Port", "Segment", "Latency", "Delay", "Throughput")).build
 assert route([]).skipped.keys() == {"odd_one_out", "sequence", "true_false", "crossword"}
 print("router rules ok")
@@ -516,7 +517,7 @@ def grid_ok(g):
     assert numbers == sorted(numbers), "questions in clue order, across before down"
 
 # The demo lecture's crossword, built from the 5 sample definitions once all are approved again.
-assert any("Skipped crossword: needs 5 definitions with one-word terms; found 3" in msg for _, _, msg in log_of(demo))
+assert any("Skipped crossword: needs 5 definitions whose terms fit a crossword; found 3" in msg for _, _, msg in log_of(demo))
 for f in (some[0], some[1]):
     check(f"/api/facts/{f['id']}", m.Fact, "patch", json={"approval": "approved"})
 cwg = next(g for g in check(DL + "/build", list[m.Game], "post").json() if g["type"] == "crossword")
@@ -572,14 +573,34 @@ for topic, pairs in LECTURES.items():
     assert min(h, w) / max(h, w) >= 0.75, f"{topic}: {h}x{w} is not square enough"
 print("real lecture crosswords ok")
 
-# Word choice: single words only, no clue that gives its answer away, no repeats, nothing over 15 letters.
+# Word choice: letters only, up to 3 words joined as in a newspaper crossword (lengths in the clue),
+# no clue that gives its answer away, no repeats, nothing over 15 letters once joined.
 entries, notes = cw_layout.choose_words(definitions([
-    ("Round trip", "m"), ("Three-way", "m"), ("IPv4", "m"), ("Internationalisation", "m"),
-    ("Latency", "Latency is the time taken for data to travel"), ("Port", "A number"), ("port", "Again"), ("Heap", "Dynamic memory")]))
-assert [e.word for e in entries] == ["PORT", "HEAP"], entries
-assert notes == ["“Round trip” is not a single word", "“Three-way” is not a single word", "“IPv4” is not a single word",
-                 "“Internationalisation” is longer than 15 letters", "the clue for “Latency” contains the word",
+    ("Round trip", "Out and back"), ("Three-way", "Like a SYN, SYN-ACK, ACK handshake"), ("IPv4", "m"), ("TCP/IP", "m"),
+    ("Internationalisation", "m"), ("Mutual exclusion lock word", "m"), ("Latency", "Latency is the time taken for data to travel"),
+    ("Race condition", "A bug when threads race each other"), ("Port", "A number"), ("port", "Again"), ("Heap", "Dynamic memory")]))
+assert [(e.word, e.clue) for e in entries] == [
+    ("ROUNDTRIP", "Out and back (5, 4)"), ("THREEWAY", "Like a SYN, SYN-ACK, ACK handshake (5, 3)"),
+    ("PORT", "A number"), ("HEAP", "Dynamic memory")], entries
+assert notes == ["“IPv4” has characters other than letters", "“TCP/IP” has characters other than letters",
+                 "“Internationalisation” is longer than 15 letters", "“Mutual exclusion lock word” has more than 3 words",
+                 "the clue for “Latency” contains the answer", "the clue for “Race condition” contains the answer",
                  "“port” appears twice"], notes
+# A lecture whose key terms are mostly two words still gets a full crossword.
+MULTI = LECTURES["concurrency"] + [
+    ("Critical section", "A block of code that accesses shared mutable state"),
+    ("Time-slicing", "Interleaving threads on a single core by switching rapidly between them"),
+    ("Context switch", "Saving one thread's state and restoring another's on the same core"),
+    ("Thread pool", "A fixed set of workers that run submitted tasks"),
+    ("Mailbox", "The queue an actor processes its incoming messages from, one at a time")]
+[multi] = asyncio.run(game_builders.crossword("x", definitions(MULTI)))
+grid_ok(multi.model_dump())
+assert len(multi.items) >= 10, len(multi.items)  # random layout: nearly all 12 usable words place
+answers = {multi.key[i.id].response: i.prompt for i in multi.items}
+for joined, lengths in (("CRITICALSECTION", "(8, 7)"), ("TIMESLICING", "(4, 7)"), ("CONTEXTSWITCH", "(7, 6)"), ("THREADPOOL", "(6, 4)")):
+    if joined in answers:
+        assert answers[joined].endswith(lengths), answers[joined]
+assert any(a in answers for a in ("CRITICALSECTION", "TIMESLICING", "CONTEXTSWITCH", "THREADPOOL")), answers
 # Words with no letters in common cannot cross: skipped with a reason.
 try:
     asyncio.run(game_builders.crossword("x", definitions([(w, "m") for w in ("BBB", "CCC", "DDD", "EEE", "FFF")])))
