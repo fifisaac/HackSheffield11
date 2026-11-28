@@ -1,0 +1,102 @@
+"""One builder per game type (B3). Plain code, so a game can never contain an answer the facts do not give.
+Every builder takes the approved facts the router picked for it and returns finished games, or raises Skip.
+Item, option and game ids are random, so they never give the answer away."""
+
+import random
+import secrets
+
+import models as m
+from app.games.router import MIN_STEPS, odd_groups, squash
+
+MAX_ODD = 8      # questions per odd one out game
+MAX_CLAIMS = 10  # questions per true or false game
+MAX_STEPS = 10   # longer processes are too fiddly to put in order
+
+rng = random.SystemRandom()
+
+
+class Skip(Exception):
+    """The game cannot be built from these facts. The message says why and is shown in the log."""
+
+
+def rid(prefix: str) -> str:
+    return f"{prefix}{secrets.token_hex(4)}"
+
+
+def titled(kind: str, facts: list[m.Fact], title_of) -> str:
+    return f"{kind}: {title_of(facts[0])}" if len(facts) == 1 else kind
+
+
+async def odd_one_out(lecture_id: str, facts: list[m.CategoryFact]) -> list[m.Game]:
+    """Each question: three members of one group and one member of another."""
+    pairings = [(f, *p) for f in facts for p in odd_groups(f)]
+    choices = [(f, name, members, other, odd) for f, name, members, other, odds in pairings for odd in odds]
+    rng.shuffle(choices)
+    items, key, seen = [], {}, set()
+    for f, name, members, other, odd in choices:
+        if len(items) == MAX_ODD:
+            break
+        picks = rng.sample(members, 3) + [odd]
+        if frozenset(map(squash, picks)) in seen:
+            continue
+        seen.add(frozenset(map(squash, picks)))
+        rng.shuffle(picks)
+        options = [m.Option(id=rid("c"), text=t) for t in picks]
+        item = m.Item(id=rid("o"), prompt="Which one does not belong?", options=options)
+        items.append(item)
+        key[item.id] = m.Answer(response=options[picks.index(odd)].id, fact_id=f.id,
+                                explanation=f"{odd} belongs to {other}. The others belong to {name}.")
+    if not items:
+        raise Skip("no usable categories")
+    title = titled("Odd one out", facts, lambda f: f.data.title)
+    return [m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="odd_one_out", title=title, items=items, key=key)]
+
+
+async def sequence(lecture_id: str, facts: list[m.ProcessFact]) -> list[m.Game]:
+    """One game per process. Each step is a question; the options are the positions, in order."""
+    games, skipped = [], []
+    for f in facts:
+        steps = f.data.steps
+        if len({squash(s) for s in steps}) != len(steps):
+            skipped.append(f"“{f.data.title}” repeats a step")
+            continue
+        if not MIN_STEPS <= len(steps) <= MAX_STEPS:
+            skipped.append(f"“{f.data.title}” has {len(steps)} steps; at most {MAX_STEPS} fit")
+            continue
+        positions = [m.Option(id=rid("p"), text=f"Step {n}") for n in range(1, len(steps) + 1)]
+        items = [m.Item(id=rid("s"), prompt=step, options=positions) for step in steps]
+        key = {item.id: m.Answer(response=positions[n].id, fact_id=f.id) for n, item in enumerate(items)}
+        order = items[:]
+        while order == items:  # never show the steps already in order
+            rng.shuffle(order)
+        games.append(m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="sequence",
+                            title=f.data.title, items=order, key=key))
+    if not games:
+        raise Skip("; ".join(skipped) or "no usable processes")
+    return games
+
+
+async def true_false(lecture_id: str, facts: list[m.ClaimFact]) -> list[m.Game]:
+    claims = rng.sample(facts, min(len(facts), MAX_CLAIMS))
+    options = [m.Option(id="true", text="True"), m.Option(id="false", text="False")]
+    items, key = [], {}
+    for f in claims:
+        item = m.Item(id=rid("t"), prompt=f.data.statement, options=options)
+        items.append(item)
+        key[item.id] = m.Answer(response="true" if f.data.is_true else "false", fact_id=f.id,
+                                explanation=f.data.explanation)
+    return [m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="true_false", title="True or false",
+                   items=items, key=key)]
+
+
+async def crossword(lecture_id: str, facts: list[m.DefinitionFact]) -> list[m.Game]:
+    """Code places the words (B7, #24). Until then the game is skipped with this reason."""
+    raise Skip("the crossword layout is not built yet (B7)")
+
+
+BUILDERS = {
+    "odd_one_out": odd_one_out,
+    "sequence": sequence,
+    "true_false": true_false,
+    "crossword": crossword,
+}
