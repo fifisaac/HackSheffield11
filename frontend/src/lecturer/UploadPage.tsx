@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
 import type { Event as PipelineEvent, Lecture, Stage } from "../shared/contracts";
-import { isLastStage, uploadLecture, watchProgress } from "./lectures";
+import { isLastStage, listLectures, uploadLecture, watchProgress, withRetry } from "./lectures";
 
 const STEPS: { stage: Stage; label: string }[] = [
   { stage: "uploaded", label: "Reading slides" },
@@ -58,6 +58,7 @@ export default function UploadPage() {
 
   if (!lecture) {
     return (
+      <div className="space-y-10">
       <form onSubmit={submit} className="space-y-4">
         <h1 className="text-xl font-semibold">Upload lecture slides</h1>
         {USE_SAMPLES && (
@@ -97,6 +98,8 @@ export default function UploadPage() {
           {busy ? "Uploading..." : file ? "Step 3: upload slides" : "Choose a PDF first"}
         </button>
       </form>
+      <YourLectures onWatch={setLecture} />
+      </div>
     );
   }
 
@@ -147,6 +150,66 @@ export default function UploadPage() {
           Upload again
         </button>
       )}
+    </section>
+  );
+}
+
+const STAGE_LABEL: Record<Stage, string> = {
+  uploaded: "Processing",
+  extracting: "Processing",
+  reviewing: "Processing",
+  awaiting_approval: "Needs your approval",
+  building: "Building games",
+  ready: "Games built",
+  failed: "Processing failed",
+};
+
+/** The lecturer's own lectures, newest first, each with the next thing to do. */
+function YourLectures({ onWatch }: { onWatch: (lecture: Lecture) => void }) {
+  const [lectures, setLectures] = useState<Lecture[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    withRetry(listLectures).then(
+      (all) => { if (current) setLectures(all); },
+      () => { if (current) setError("Could not load your lectures. Reload the page to try again."); },
+    );
+    return () => { current = false; };
+  }, []);
+
+  const link = "rounded border border-gray-500 px-3 py-1 text-sm";
+  return (
+    <section className="space-y-3" aria-labelledby="your-lectures">
+      <h2 id="your-lectures" className="text-lg font-semibold">Your lectures</h2>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {!lectures && !error && <p>Loading your lectures...</p>}
+      {lectures?.length === 0 && <p>No lectures yet. Upload your first slides above.</p>}
+      <ul className="space-y-2">
+        {lectures?.map((l) => (
+          <li key={l.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-300 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{l.title}</p>
+              <p className={`text-sm ${l.stage === "awaiting_approval" ? "font-semibold text-amber-800" : l.stage === "failed" ? "text-red-700" : "text-gray-600"}`}>
+                {STAGE_LABEL[l.stage]}
+              </p>
+            </div>
+            {l.stage === "awaiting_approval" && (
+              <Link className="rounded bg-gray-900 px-3 py-1 text-sm text-white" to={`/lecturer/lectures/${l.id}/approve`}>Review the facts</Link>
+            )}
+            {(l.stage === "ready" || l.stage === "building") && (
+              <>
+                <Link className={link} to={`/lecturer/lectures/${l.id}/release`}>Games</Link>
+                <Link className={link} to={`/lecturer/lectures/${l.id}/dashboard`}>Class results</Link>
+                <Link className={link} to={`/lecturer/lectures/${l.id}/approve`}>Facts</Link>
+              </>
+            )}
+            {["uploaded", "extracting", "reviewing"].includes(l.stage) && (
+              <button className={link} onClick={() => onWatch(l)}>Watch progress</button>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

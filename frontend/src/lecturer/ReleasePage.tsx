@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
 import { USE_SAMPLES } from "../login/auth";
 import type { Game, GameType, ItemProgress, Source, StudentGame } from "../shared/contracts";
-import { loadGames, loadSources, markPreview, setReleased } from "./games";
+import { loadBuildNotes, loadGames, loadSources, markPreview, setReleased } from "./games";
+import { withRetry } from "./lectures";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -19,10 +20,17 @@ export default function ReleasePage() {
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [notes, setNotes] = useState<string[]>([]);
 
   useEffect(() => {
-    loadGames(lectureId).then(setGames, () => setError("Could not load the games. Reload the page to try again."));
-    loadSources(lectureId).then(setSources, () => undefined);
+    let current = true;
+    withRetry(() => loadGames(lectureId)).then(
+      (loaded) => { if (current) { setGames(loaded); setError(""); } },
+      () => { if (current) setError("Could not load the games. Reload the page to try again."); },
+    );
+    withRetry(() => loadSources(lectureId)).then((s) => { if (current) setSources(s); }, () => undefined);
+    loadBuildNotes(lectureId).then((n) => { if (current) setNotes(n); });
+    return () => { current = false; };
   }, [lectureId]);
 
   async function toggle(game: Game) {
@@ -51,7 +59,16 @@ export default function ReleasePage() {
 
       <p aria-live="polite">{released} of {games.length} released to students</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
-      {games.length === 0 && <p>No games were built. Check that you approved enough facts.</p>}
+      {games.length === 0 && notes.length === 0 && <p>No games were built. Check that you approved enough facts.</p>}
+      {notes.length > 0 && (
+        <div className="rounded-lg border border-amber-600 bg-amber-50 p-3 text-amber-950">
+          <p className="font-semibold">{games.length === 0 ? "No games were built" : "Not every game could be built"}</p>
+          <ul className="mt-1 list-disc pl-5 text-sm">
+            {notes.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+          <p className="mt-1 text-sm">Approve more facts of that kind, then build again from the approval screen.</p>
+        </div>
+      )}
 
       <ul className="space-y-3">
         {games.map((game) => (
