@@ -226,9 +226,10 @@ def get_lecture(lecture_id: str) -> m.Lecture | None:
     return m.Lecture.model_validate_json(row["doc"]) if row else None
 
 
-def list_lectures() -> list[m.Lecture]:
+def list_lectures(newest_first: bool = False) -> list[m.Lecture]:
+    order = "DESC" if newest_first else "ASC"
     with connect() as conn:
-        rows = conn.execute("SELECT doc FROM lectures ORDER BY created_at, id").fetchall()
+        rows = conn.execute(f"SELECT doc FROM lectures ORDER BY created_at {order}, rowid {order}").fetchall()
     return [m.Lecture.model_validate_json(r["doc"]) for r in rows]
 
 
