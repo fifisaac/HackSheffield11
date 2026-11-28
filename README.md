@@ -28,6 +28,17 @@ npm --prefix frontend run dev
 
 Open http://localhost:5173. The frontend forwards `/api` to the backend on port 8000.
 
+## Demo logins
+
+| Username | Password | Role |
+|---|---|---|
+| `lecturer` | `lecturer-demo` | lecturer |
+| `student`, `student2` to `student5` | `student-demo` | student |
+
+The accounts are listed in `backend/app/demo_accounts.json`. Edit names or add and remove accounts there, then restart the backend; the database follows the file. Set `DEMO_PASSWORD` in `.env` to give every account that password instead.
+
+The backend keeps its data in `backend/data/app.db`. Delete that file to start again from the sample data. To try the endpoints in a browser, open http://127.0.0.1:8000/docs and log in with `POST /api/login` first.
+
 ## Check
 
 ```powershell

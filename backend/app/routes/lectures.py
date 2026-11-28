@@ -124,9 +124,10 @@ def dashboard(lecture_id: str) -> m.Dashboard:
                 r.correct += a.correct
         completed = sum(1 for items in answered.values() if len(items) >= len(game.items))
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
+    students = db.student_ids()  # accounts removed from demo_accounts.json no longer count
     return m.Dashboard(
-        students_total=db.count_students(),
-        students_active=len(active),
+        students_total=len(students),
+        students_active=len(active & students),
         games=games,
         facts=list(results.values()),
     )
