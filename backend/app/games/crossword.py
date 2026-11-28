@@ -16,7 +16,9 @@ from dataclasses import dataclass
 import models as m
 
 MAX_SIZE = 15        # squares across and down; wider is too small to use in the student panel
-MAX_WORDS = 12
+POOL = 18           # terms tried at most; more slows the search without fitting more in 15 x 15
+ANCHORS = 3         # of those, the longest terms kept in as the main concepts; the rest are the shortest
+MAX_WORDS = POOL    # no cap of its own: the 15 x 15 grid decides how many fit
 MIN_WORDS = 5        # CONTRACTS.md: 5+ definitions that can interlock
 ATTEMPTS = 2000      # random orders tried within TIME_LIMIT; the best layout wins
 TIME_LIMIT = 0.4     # seconds
@@ -254,21 +256,34 @@ def _spine_attempt(words: list[str], spine: str) -> Grid:
     return grid
 
 
-def _score(grid: Grid) -> tuple:
-    """Most words, then most crossings, then the most square (shortest longest side), then fewest squares."""
+def pick_pool(words: list[str]) -> tuple[list[str], set[str]]:
+    """The terms to try, and which of them are anchors. With more than POOL terms, the ANCHORS longest stay
+    (often the lecture's main concepts) and the rest are the shortest, which pack best."""
+    by_length = sorted(words, key=len, reverse=True)
+    anchors = by_length[:ANCHORS]
+    if len(words) <= POOL:
+        return list(words), set(anchors)
+    rest = sorted(by_length[ANCHORS:], key=len)[: POOL - ANCHORS]
+    return anchors + rest, set(anchors)
+
+
+def _score(grid: Grid, anchors: set[str] = frozenset()) -> tuple:
+    """Most words, then most anchors, then most crossings, then the most square, then fewest squares."""
     top, bottom, left, right = grid.bounds()
     h, w = bottom - top + 1, right - left + 1
-    return (len(grid.placed), grid.crossings, -max(h, w), -h * w)
+    held = sum(p.word in anchors for p in grid.placed)
+    return (len(grid.placed), held, grid.crossings, -max(h, w), -h * w)
 
 
 def lay_out(words: list[str]) -> list[Placed]:
-    """The best grid found for these words. Three kinds of attempt compete on _score until TIME_LIMIT:
+    """The best grid found for these words (at most POOL of them are tried; see pick_pool). Three kinds of attempt compete on _score until TIME_LIMIT:
     a beam search and a greedy search (both place whichever word crosses the most, growing towards a
     square) and a spine (the longest word across, the others down through it, like the sample).
     The longest word always ends up across: if it is down, the grid is flipped on its diagonal.
     Starts at (0, 0). Words that cannot cross any other are left out."""
     if not words:
         return []
+    words, anchors = pick_pool(words)
     spines = sorted(words, key=len, reverse=True)[:3]
     starts = sorted(words, key=len, reverse=True)
     best, best_score = None, None
@@ -281,7 +296,7 @@ def lay_out(words: list[str]) -> list[Placed]:
             grid = _attempt(words)
         else:
             grid = _spine_attempt(words, spines[(n // 3) % len(spines)])
-        score = _score(grid)
+        score = _score(grid, anchors)
         if (best_score is None or score > best_score) and not _runs_problems(grid.placed):
             best, best_score = grid, score
         if time.monotonic() > deadline:
