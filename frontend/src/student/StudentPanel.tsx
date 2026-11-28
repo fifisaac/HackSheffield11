@@ -53,7 +53,8 @@ export default function StudentPanel() {
       listRef.current?.querySelector<HTMLElement>(`[data-game="${CSS.escape(lastOpened.current)}"]`)?.focus();
     }
   }, [open]);
-  const [progress, setProgress] = useState<ItemProgress[]>([]);
+  // null while loading: games read progress when they first appear, so they wait for it.
+  const [progress, setProgress] = useState<ItemProgress[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -85,22 +86,29 @@ export default function StudentPanel() {
     });
   }
 
+  const opening = useRef<string | null>(null);
+
   async function play(game: StudentGame) {
-    setProgress([]);
+    opening.current = game.game_id;
+    setProgress(null);
     setOpen(game);
     openGame(game.game_id, sample);
-    setProgress(await getProgress(game.game_id, sample).catch(() => []));
+    const loaded = await getProgress(game.game_id, sample).catch(() => []);
+    if (opening.current === game.game_id) setProgress(loaded); // ignore if another game was opened meanwhile
   }
 
   async function onAnswer(itemId: string, response: string) {
     if (!open) throw new Error("No game open");
     const result = await answer({ game_id: open.game_id, item_id: itemId, response }, sample);
-    setProgress((prev) => [...prev.filter((p) => p.item_id !== itemId), { item_id: itemId, last_response: response, result }]);
+    setProgress((prev) => [
+      ...(prev ?? []).filter((p) => p.item_id !== itemId),
+      { item_id: itemId, last_response: response, result },
+    ]);
     return result;
   }
 
   const Game = open ? GAMES[open.type] : null;
-  const done = progress.filter(isFinished).length;
+  const done = (progress ?? []).filter(isFinished).length;
 
   return (
     <aside className="max-w-sm rounded border border-slate-200 bg-white text-sm text-slate-700" aria-label="Lecture games">
@@ -118,10 +126,9 @@ export default function StudentPanel() {
         </button>
       </header>
 
-      {paused ? (
-        <p className="px-3 py-2 text-xs text-slate-500">Paused. Nothing will change until you resume.</p>
-      ) : (
-        <div className="p-3">
+      {paused && <p className="px-3 py-2 text-xs text-slate-500">Paused. Nothing will change until you resume.</p>}
+      {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
+      <div className="p-3" hidden={paused}>
           {sample && <p className="mb-2 text-xs text-slate-500">Showing sample data.</p>}
 
           {open && Game ? (
@@ -137,7 +144,11 @@ export default function StudentPanel() {
                   {done}/{open.items.length}
                 </span>
               </div>
-              <Game game={open} progress={progress} onAnswer={onAnswer} />
+              {progress === null ? (
+                <p className="text-slate-500">Loading…</p>
+              ) : (
+                <Game key={open.game_id} game={open} progress={progress} onAnswer={onAnswer} />
+              )}
             </div>
           ) : (
             <>
@@ -162,8 +173,7 @@ export default function StudentPanel() {
               </ul>
             </>
           )}
-        </div>
-      )}
+      </div>
     </aside>
   );
 }
