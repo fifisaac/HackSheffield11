@@ -33,6 +33,7 @@ Open http://localhost:5173. The frontend forwards `/api` to the backend on port 
 | Username | Password | Role |
 |---|---|---|
 | `lecturer` | `lecturer-demo` | lecturer |
+| `lecturer2` | `lecturer-demo` | a second lecturer, who sees only their own lectures |
 | `student`, `student2` to `student5` | `student-demo` | student |
 
 The accounts are listed in `backend/app/demo_accounts.json`. Edit names or add and remove accounts there, then restart the backend; the database follows the file. Set `DEMO_PASSWORD` in `.env` to give every account that password instead.
