@@ -1,0 +1,1619 @@
+{
+ "L3": {
+  "pdf": "Lecture 3 - Names, Scopes and Bindings (2).pdf",
+  "slides": [
+   {
+    "number": 1,
+    "text": "Programming Language Principles\nNames, Scopes and Bindings\nProf Emma Norling\ne.j.norling@sheffield.ac.uk"
+   },
+   {
+    "number": 2,
+    "text": "In today\u2019s lecture\n\u2022 Bindings\n\u2022 Scoping\n\u2022 Environment Mapping (\ud835\udf0c)"
+   },
+   {
+    "number": 3,
+    "text": "What is Block Scope?\nA block is a delimited section of code (usually enclosed in curly braces\n{ ... } or controlled by if/loop constructs).\n\u2022 Block Scope Rule: Identifiers declared inside a block should only be visible (in\nscope) within that block and should cease to exist once execution exits the\nblock.\n\u2022 The Key Question: What happens when a variable declared inside a block\nshares a name with one outside, or when you try to access a block variable\noutside its block?"
+   },
+   {
+    "number": 4,
+    "text": "Java \u2013 block scoping\nJava enforces strict lexical block scoping.\nWhat is the problem with this code?\npublic void example() {\nint x = 10;\nif (x > 5) {\nint y = 20;\nSystem.out.println(x + y);\n}\nSystem.out.println(y);\n}"
+   },
+   {
+    "number": 5,
+    "text": "Java \u2013 Shadowing Prevention\nJava intentionally prevents variable shadowing within nested blocks in the\nsame method.\nWhat is wrong with this code?\npublic void shadowingExample() {\nint x = 10;\nif (x > 5) {\nint x = 20;\n}\n}\nJava language designers explicitly banned inner-block\nshadowing of local variables to prevent subtle\nhuman logic errors where a programmer thinks they\nare updating an outer variable when they are\nactually mutating a local override."
+   },
+   {
+    "number": 6,
+    "text": "In Contrast\u2026\nPython (leaking scoping)\ndef python_example():\nif True:\ny = 20\nprint(y)\nfor i in range(5):\npass\nprint(i)\nC (block scoping with shadowing)\n#include <stdio.h>\nvoid c_example() {\nint x = 10;\nif (x > 5) {\nint x = 20;\nprintf(\"%d\\n\", x);\n}\nprintf(\"%d\\n\", x);\n}"
+   },
+   {
+    "number": 7,
+    "text": "Core concept\nA name is just a symbol;\nscope dictates where that symbol has meaning."
+   },
+   {
+    "number": 8,
+    "text": "Symbol Table Stack\nThink of a symbol table as a dictionary or a notebook of sticky notes\nthat the compiler uses while reading your code to answer one\nquestion: \"What does this name mean right now?\"\n\u2022 Every time you declare a variable (e.g., int x = 10), the compiler writes down a\nnew entry: x \u2192Type: int.\n\u2022 When you enter a new block { ... }, the compiler doesn't erase the page\u2014it\nsticks a brand-new, transparent sticky note on top of the notebook page for\nthat new block.\n\u2022 When looking up x, the compiler reads from the top sticky note down to the\nbottom page.\n\u2022 When exiting the block }, the compiler peels off and throws away the top\nsticky note. Everything declared inside that block is instantly forgotten."
+   },
+   {
+    "number": 9,
+    "text": "Example 1\npublic void example() {\nint x = 10; // Line 2\nif (x > 5) { // Line 3\nint y = 20; // Line 4\n// Line 5\n} // Line 6\n// Line 7\n}\nLine 2:\nScope 1 (Outer): \ud835\udc65 \u2192 int\nLine 4:\nScope 2 (Inner): \ud835\udc66 \u2192 int"
+   },
+   {
+    "number": 10,
+    "text": "Example 2 (Java)\nint x = 10; // Line 1\nif (x > 5) { // Line 2\nint x = 20; // Line 3\n}\nLine 1:\nScope 1 (Outer): \ud835\udc65 \u2192 int\nLine 3:\nScope 2 (Inner): x \u2192 int\nError! Variable x\nis already\ndefined in outer\nscope."
+   },
+   {
+    "number": 11,
+    "text": "What is Going On?\n\u2022 When the compiler enters a block in Java, it pushes a new scope level\nonto the symbol table stack. When it exits the block, that scope level\nis popped, making those bindings completely unreachable.\n\u2022 Java prioritizes safety and static error detection (catching scope\nerrors at compile time), whereas languages like Python prioritize\nsuccinctness and dynamic runtime binding.\n\u2022 Scope is a compile-time textual concept (where is the name valid?),\nwhile lifetime is a runtime storage concept (how long does the\nmemory exist?). In Java, block scope tightly couples the name's\nvisibility to the stack frame allocation."
+   },
+   {
+    "number": 12,
+    "text": "Example 2 (C)\nint x = 10; // Line 1\nif (x > 5) { // Line 2\nint x = 20; // Line 3\n}\nLine 1:\nScope 1 (Outer): \ud835\udc65 \u2192 int\nLine 3:\nScope 2 (Inner): x \u2192 int\nNot a\nproblem!"
+   },
+   {
+    "number": 13,
+    "text": "Bindings and Binding Times\n\u2022 A binding is an association between an attribute and an entity (e.g., a\nname bound to a type, a variable bound to a memory address, or an\noperator bound to an implementation).\n\u2022 The binding time refers to the moment in the software lifecycle when\nthat association is established."
+   },
+   {
+    "number": 14,
+    "text": "The Binding Spectrum\nLanguage Design\nTime\nThe authors of the language\nchoose core syntax,\nkeywords, and fundamental\nprimitive behaviour.\nLanguage\nImplementation\nTime\nThe compiler/runtime\nauthors decide\nimplementation limits and\nsystem integration details.\nCompile\nTime\nThe source code is parsed\nand mapped to types,\nrelative stack offsets, and\nstatic symbol tables.\nLink\nTime\nSeparate compilation units,\nobject files, or external\nlibraries are stitched together\ninto an executable.\nLoad\nTime\nThe OS loads the program\nbinary into physical RAM and\nassigns absolute memory\naddresses.\nRun\nTime\nAssociations are created\ndynamically as the program\nexecutes and receives data\n(e.g., binding local variables\nto stack frames or dynamic\nheap allocation).\nStatic Binding (Early): Happens before execution\n(Compile/Link/Load time). Fast performance, early error\ndetection, but less flexible.\nDynamic Binding (Late): Happens during execution (Runtime).\nHigh flexibility and polymorphism, but introduces runtime\noverhead and potential runtime errors."
+   },
+   {
+    "number": 15,
+    "text": "Scope \u2260 Lifetime\n\u2022 Scope (Textual / Compile-Time): The region of source code text over\nwhich an identifier binding is visible and accessible.\n\u2022 Lifetime (Temporal / Run-Time): The duration of time during program\nexecution between when a storage location is allocated and when it is\ndeallocated/reclaimed."
+   },
+   {
+    "number": 16,
+    "text": "Memory Storage and Lifetime\nGlobal / Static\nLifetime: Entire execution of the program\nScope: Global, file-level, or module-level\nStack\nLifetime: Strictly bound to function execution\nScope: Block, method, or local loop body\nHeap\nLifetime: Dynamic (from manual/GC alloc to free)\nScope: Governed by the pointer/reference variable\npublic void processData() {\nint localVal = 42;\nPoint heapObj = new Point(10, 20);\n}\nint localVal = 42;\nStack allocation - localVal dies immediately when\nthe stack frame pops at the end of processData()\nPoint heapObj = new Point(10, 20); Heap allocation\n- The Point object on the heap survives the function\nexit. Its lifetime extends until the Garbage Collector\ndetects that no active references point to it."
+   },
+   {
+    "number": 17,
+    "text": "Out of Scope but Still Alive!\npublic Point createPoint() {\nPoint p = new Point(5, 5); // p is created in function scope\nreturn p; // Object reference returned\n}\npublic void main() {\nPoint myPoint = createPoint();\n// The heap object created inside createPoint() is STILL ALIVE\n// even though 'p' went out of scope!\n}"
+   },
+   {
+    "number": 18,
+    "text": "In Scope, But Dead Lifetime\nint* getDanglingPointer() {\nint x = 100; // Allocated on the stack\nreturn &x; // DANGER: Returning address of a stack variable!\n} // x's lifetime ENDS HERE when the stack frame is deallocated.\nint main() {\nint* ptr = getDanglingPointer();\n// *ptr is now a DANGLING POINTER!\n// The address is in scope via 'ptr', but the underlying storage is DEAD.\n}\nThis example is presented in C \u2013 don\u2019t\nworry, it\u2019s not meant to make sense\nyet! Most modern languages avoid\nthis problem through automatic\ngarbage collection."
+   },
+   {
+    "number": 19,
+    "text": "Scope / Lifetime Summary\nStorage Region Allocation Trigger Deallocation Trigger Typical Lifetime Scope Rule\nStatic / Text Program startup / Load time Program termination Whole program execution Global, File, or Module\nStack Function call / Block entry Function return / Block exit Frame execution time Strictly Block or Method\nHeap Explicit request (new, malloc) Manual (free) or Garbage Collector Unbound (until reclaimed) Accessed via variable references"
+   },
+   {
+    "number": 20,
+    "text": "Environment Mapping (\ud835\udf0c)\nFormal Definition: An environment is a mathematical function or\nlookup table (\ud835\udf0c: Identifier \u2192 Location/Value) that maps variable names\nto memory references or values.\nMental Model: Think of \ud835\udf0c as a dictionary:\n{\"x\": 0x7ffd, \"y\": 0x7ffe}."
+   },
+   {
+    "number": 21,
+    "text": "Example\nPython:\nx = 10\ny = 20\nx = x + y\n\u2022 \ud835\udf0c = \"x\" \u21a6 ref1 value 10\n\u2022 \ud835\udf0c = \"x\" \u21a6 ref1, \"y\" \u21a6 ref2 value 20\n\u2022 Lookup \ud835\udf0c \"x\" and \ud835\udf0c \"y\" , calculate 10 + 20 = 30, and\nrebind or mutate ref1.\n\ud835\udf0c provides the context needed to evaluate\nexpressions. Without \ud835\udf0c, the identifier x is just an\nabstract character with no meaning."
+   },
+   {
+    "number": 22,
+    "text": "Scope Graphs and Environment Frames\nParent Pointers: Every local environment frame maintains a pointer to\nits enclosing (parent) environment frame.\nChaining Up to Global Scope: When resolving a variable name, the\ninterpreter checks the current local frame. If not found, it traverses the\nparent link upward step-by-step until it hits the Global Frame. If still\nnot found, it throws a NameError / Unbound Identifier."
+   },
+   {
+    "number": 23,
+    "text": "Example\nPython\nx = 100\ndef outer():\ny = 50\ndef inner():\nz = 10\nreturn x + y + z\nreturn inner\nLooking up z:\nSearch e2 \u2192Found (z = 10).\nLooking up y:\nSearch e2 (miss)\n\u2192Follow parent link to e1\n\u2192Found (y = 50).\nLooking up x:\nSearch e2 (miss)\n\u2192Follow parent link to e1 (miss)\n\u2192Follow parent link to e0\n\u2192Found (x = 100).\nGlobal Frame (e0)\nx: 100\nouter: <function>\nFrame: outer() (e1)\ny: 50\ninner: <function>\nFrame: inner() (e2)\nz: 10\n(parent pointer)\n(parent pointer)"
+   },
+   {
+    "number": 24,
+    "text": "Summary\nEnvironment mapping (\ud835\udf0c) maps names to references, and Scope\nGraphs link these environment frames together to enforce lexical\nscoping rules across function calls and nested blocks."
+   },
+   {
+    "number": 25,
+    "text": "Question\nIf inner() redefines x = 5, does that\nmutate x in the Global Frame e0 or\ncreate a new entry in e2?\nPython\nx = 100\ndef outer():\ny = 50\ndef inner():\nz = 10\nreturn x + y + z\nreturn inner\nPython\nx = 100\ndef outer():\ny = 50\ndef inner():\nx = 5\nz = 10\nreturn x + y + z\nreturn inner\nTo force it to change the e0 value of x, in Python you\nneed to declare within inner that x is explicitly the\none from the global frame by adding the line\nglobal x\nat the start of the function."
+   },
+   {
+    "number": 26,
+    "text": "Some Final Comments\nThe Programming Paradigms Assignment will be released on Friday.\nYou are expected to spend all semester working on this assignment \u2013\nyou need to solve the problem using three different paradigms. Don\u2019t\nwait to get started!\nNext week:\nNow that we know how environments map names to simple values,\nnext week we return to the functional paradigm to build complex\ncustom data structures safely using Algebraic Data Types."
+   },
+   {
+    "number": 27,
+    "text": "Coming up\u2026\n1. Overview; paradigms versus principles\n2. Names, scopes and bindings\n3. Types and abstract data types\n4. Control and call stacks\n5. Type systems: checking and equivalence\n6. Syntax versus semantics and the compiler pipeline\n7. Concurrency and parallelism\n8. Memory management and safety\n9. Low-level mechanics\n10. Domain-specific languages\n11. Logic programming and formal semantics\n12. Synthesis and revision"
+   }
+  ],
+  "facts": [
+   {
+    "id": "L3_f1",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "A block is a delimited section of code (usually enclosed in curly braces\n{ ... } or controlled by if/loop constructs)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Block",
+     "meaning": "A delimited section of code usually enclosed in curly braces or controlled by if/loop constructs."
+    }
+   },
+   {
+    "id": "L3_f2",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "Block Scope Rule: Identifiers declared inside a block should only be visible (in\nscope) within that block and should cease to exist once execution exits the\nblock."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Identifiers declared inside a block should only be visible within that block and should cease to exist once execution exits the block.",
+     "is_true": true,
+     "explanation": "This directly matches the Block Scope Rule stated in the lecture."
+    }
+   },
+   {
+    "id": "L3_f3",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "5",
+     "quote": "Java intentionally prevents variable shadowing within nested blocks in the\nsame method."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Java intentionally allows variable shadowing within nested blocks in the same method.",
+     "is_true": false,
+     "explanation": "The slide explicitly states that Java intentionally prevents variable shadowing within nested blocks in the same method."
+    }
+   },
+   {
+    "id": "L3_f4",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "7",
+     "quote": "A name is just a symbol;\nscope dictates where that symbol has meaning."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Name",
+     "meaning": "Just a symbol."
+    }
+   },
+   {
+    "id": "L3_f5",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "8",
+     "quote": "Every time you declare a variable (e.g., int x = 10), the compiler writes down a\nnew entry: x \u2192Type: int.\n\u2022 When you enter a new block { ... }, the compiler doesn't erase the page\u2014it\nsticks a brand-new, transparent sticky note on top of the notebook page for\nthat new block.\n\u2022 When looking up x, the compiler reads from the top sticky note down to the\nbottom page.\n\u2022 When exiting the block }, the compiler peels off and throws away the top\nsticky note. Everything declared inside that block is instantly forgotten."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "process",
+    "data": {
+     "title": "Symbol Table Stack",
+     "steps": [
+      "Every time you declare a variable (e.g., int x = 10), the compiler writes down a new entry: x \u2192Type: int.",
+      "When you enter a new block { ... }, the compiler doesn't erase the page\u2014it sticks a brand-new, transparent sticky note on top of the notebook page for that new block.",
+      "When looking up x, the compiler reads from the top sticky note down to the bottom page.",
+      "When exiting the block }, the compiler peels off and throws away the top sticky note. Everything declared inside that block is instantly forgotten."
+     ]
+    }
+   },
+   {
+    "id": "L3_f6",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "11",
+     "quote": "Scope is a compile-time textual concept (where is the name valid?),\nwhile lifetime is a runtime storage concept (how long does the\nmemory exist?)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Scope is a compile-time textual concept while lifetime is a runtime storage concept.",
+     "is_true": true,
+     "explanation": "Scope defines where a name is valid as a compile-time textual concept, whereas lifetime describes how long memory exists as a runtime storage concept."
+    }
+   },
+   {
+    "id": "L3_f7",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "11",
+     "quote": "Java prioritizes safety and static error detection (catching scope\nerrors at compile time), whereas languages like Python prioritize\nsuccinctness and dynamic runtime binding."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Python prioritizes safety and static error detection while Java prioritizes succinctness.",
+     "is_true": false,
+     "explanation": "Java prioritizes safety and static error detection, whereas Python prioritizes succinctness and dynamic runtime binding."
+    }
+   },
+   {
+    "id": "L3_f8",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "13",
+     "quote": "A binding is an association between an attribute and an entity (e.g., a\nname bound to a type, a variable bound to a memory address, or an\noperator bound to an implementation)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Binding",
+     "meaning": "an association between an attribute and an entity"
+    }
+   },
+   {
+    "id": "L3_f9",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "13",
+     "quote": "The binding time refers to the moment in the software lifecycle when\nthat association is established."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Binding time",
+     "meaning": "the moment in the software lifecycle when that association is established"
+    }
+   },
+   {
+    "id": "L3_f10",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "14",
+     "quote": "Language Design\nTime\nThe authors of the language\nchoose core syntax,\nkeywords, and fundamental\nprimitive behaviour.\nLanguage\nImplementation\nTime\nThe compiler/runtime\nauthors decide\nimplementation limits and\nsystem integration details.\nCompile\nTime\nThe source code is parsed\nand mapped to types,\nrelative stack offsets, and\nstatic symbol tables.\nLink\nTime\nSeparate compilation units,\nobject files, or external\nlibraries are stitched together\ninto an executable.\nLoad\nTime\nThe OS loads the program\nbinary into physical RAM and\nassigns absolute memory\naddresses.\nRun\nTime\nAssociations are created\ndynamically as the program\nexecutes and receives data\n(e.g., binding local variables\nto stack frames or dynamic\nheap allocation)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "process",
+    "data": {
+     "title": "The Binding Spectrum",
+     "steps": [
+      "Language Design Time",
+      "Language Implementation Time",
+      "Compile Time",
+      "Link Time",
+      "Load Time",
+      "Run Time"
+     ]
+    }
+   },
+   {
+    "id": "L3_f11",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "16",
+     "quote": "Global / Static\nLifetime: Entire execution of the program\nScope: Global, file-level, or module-level\nStack\nLifetime: Strictly bound to function execution\nScope: Block, method, or local loop body\nHeap\nLifetime: Dynamic (from manual/GC alloc to free)\nScope: Governed by the pointer/reference variable"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Memory Storage and Lifetime",
+     "categories": [
+      {
+       "name": "Global / Static",
+       "members": [
+        "Entire execution of the program",
+        "Global, file-level, or module-level"
+       ]
+      },
+      {
+       "name": "Stack",
+       "members": [
+        "Strictly bound to function execution",
+        "Block, method, or local loop body"
+       ]
+      },
+      {
+       "name": "Heap",
+       "members": [
+        "Dynamic (from manual/GC alloc to free)",
+        "Governed by the pointer/reference variable"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L3_f12",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "17",
+     "quote": "public void main() {\nPoint myPoint = createPoint();\n// The heap object created inside createPoint() is STILL ALIVE\n// even though 'p' went out of scope!\n}"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "The heap object created inside createPoint() remains alive even after variable p goes out of scope.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that the heap object is still alive even though 'p' went out of scope."
+    }
+   },
+   {
+    "id": "L3_f13",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "int* getDanglingPointer() {\nint x = 100; // Allocated on the stack\nreturn &x; // DANGER: Returning address of a stack variable!\n} // x's lifetime ENDS HERE when the stack frame is deallocated."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Returning the address of a stack variable from getDanglingPointer() prevents x's lifetime from ending.",
+     "is_true": false,
+     "explanation": "X's lifetime ends when the stack frame is deallocated, regardless of whether its address was returned, creating a dangling pointer."
+    }
+   },
+   {
+    "id": "L3_f14",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "19",
+     "quote": "Storage Region Allocation Trigger Deallocation Trigger Typical Lifetime Scope Rule\nStatic / Text Program startup / Load time Program termination Whole program execution Global, File, or Module\nStack Function call / Block entry Function return / Block exit Frame execution time Strictly Block or Method\nHeap Explicit request (new, malloc) Manual (free) or Garbage Collector Unbound (until reclaimed) Accessed via variable references"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Storage Regions",
+     "categories": [
+      {
+       "name": "Static / Text",
+       "members": [
+        "Program startup / Load time",
+        "Program termination",
+        "Whole program execution",
+        "Global, File, or Module"
+       ]
+      },
+      {
+       "name": "Stack",
+       "members": [
+        "Function call / Block entry",
+        "Function return / Block exit",
+        "Frame execution time",
+        "Strictly Block or Method"
+       ]
+      },
+      {
+       "name": "Heap",
+       "members": [
+        "Explicit request (new, malloc)",
+        "Manual (free) or Garbage Collector",
+        "Unbound (until reclaimed)",
+        "Accessed via variable references"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L3_f15",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "20",
+     "quote": "Formal Definition: An environment is a mathematical function or\nlookup table (\ud835\udf0c: Identifier \u2192 Location/Value) that maps variable names\nto memory references or values."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Environment",
+     "meaning": "a mathematical function or lookup table that maps variable names to memory references or values."
+    }
+   },
+   {
+    "id": "L3_f16",
+    "lecture_id": "L3",
+    "source": {
+     "kind": "slide",
+     "ref": "25",
+     "quote": "To force it to change the e0 value of x, in Python you\nneed to declare within inner that x is explicitly the\none from the global frame by adding the line\nglobal x\nat the start of the function."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "To force Python to change the e0 value of x from within an inner function, you need to add the line global x at the start of the function.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that adding global x at the start of the function declares it is explicitly the one from the global frame."
+    }
+   }
+  ]
+ },
+ "L8": {
+  "pdf": "Lecture 8 - Concurrency and parallelism (1).pdf",
+  "slides": [
+   {
+    "number": 1,
+    "text": "Programming Language Principles\nConcurrency and Parallelism\nShared Memory, Synchronization Hazards, and\nMessage-Passing Models\nProf Emma Norling\ne.j.norling@sheffield.ac.uk"
+   },
+   {
+    "number": 2,
+    "text": "Non-Deterministic Race Conditions\n\u2022 The Experiment: Two concurrent threads execute a simple loop 5,000\ntimes: counter = counter + 1. The initial value of counter is 10,000.\n\u2022 Actual Runtime Output:\nRun 1: 19,842\nRun 2: 14,112\nRun 3: 20,000\nRun 4: 11,209\n\u2026\nWhy does syntactically correct, deterministic code produce non-\ndeterministic runtime results?"
+   },
+   {
+    "number": 3,
+    "text": "Under the Hood of counter = counter + 1\n\u2022 High-level increment operations are not atomic at the instruction level:\n1. READ counter from RAM into Register \ud835\udc45\n2. ADD 1 to Register \ud835\udc45\n3. WRITE Register \ud835\udc45 back to memory location counter\n\u2022 Interleaving Trace:\nThread 1 (Reads value) ---> Reads 10000 into R1\nThread 2 (Reads value) ---> Reads 10000 into R2\nThread 1 (Adds 1) ---> R1 = 10001\nThread 2 (Adds 1) ---> R2 = 10001\nThread 1 (Writes value) ---> counter = 10001\nThread 2 (Writes value) ---> counter = 10001 <-- Lost Update!\nNon-atomic operations on shared\nmutable state create race\nconditions."
+   },
+   {
+    "number": 4,
+    "text": "Concurrency vs. Parallelism\nConcurrency (Logical Structure):\n\u2022 The ability of an algorithm or program to be decomposed into out-of-order or\npartially ordered components.\n\u2022 Single Core: Interleaved execution via rapid context switching (time-slicing).\n\u2022 Core Concept: Dealing with many things at once.\nParallelism (Physical Execution):\n\u2022 The simultaneous execution of multiple computations on physically distinct\nprocessing units (multi-core CPUs, GPUs).\n\u2022 Multi-Core: Simultaneous hardware execution at the exact same instant \ud835\udc61.\n\u2022 Core Concept: Doing many things at once."
+   },
+   {
+    "number": 5,
+    "text": "Visualizing Execution Models\nExecution Model CPU Cores Hardware State Visual Timeline\nSequential 1 Core Single Thread\nConcurrent 1 Core Time-Sliced Interleaving\nParallel Multi-Core Simultaneous Physical Processing\nCore 1:\nCore 2:\nCore 3:\nTask A Task CTask B\nTask A\nTask B\nTask C\nA1 A3B2C1A2B1\nA1][B1][A2][C1][B2][A3]"
+   },
+   {
+    "number": 6,
+    "text": "Shared-Memory Concurrency Model\nMultiple threads share a single address space in memory\n(Heap/Globals), but maintain isolated execution contexts (Registers,\nProgram Counter, Call Stack).\n\u2022 The Dilemma:\n\u2022 Pros: Blazing-fast communication\u2014threads read/write the same pointers\ndirectly without copying data.\n\u2022 Cons: Pervasive implicit state sharing makes programs vulnerable to data\nraces and memory corruption."
+   },
+   {
+    "number": 7,
+    "text": "Critical Sections & Mutual Exclusion\n\u2022 Critical Section: A block of code that accesses a shared mutable\nresource (e.g., shared variable, database connection, file handler)\nthat must not be concurrently accessed by more than one thread.\n\u2022 Mutual Exclusion (Mutex): A synchronization primitive acting as a\nlocking mechanism.\nacquire(mutex); // Block until lock is acquired\n/* --- CRITICAL SECTION --- */\ncounter = counter + 1;\n/* ------------------------ */\nrelease(mutex); // Unblock waiting threads\nPerform file I/O and data parsing OUTSIDE the\nlock. Acquire the lock ONLY for instant\nnumerical/dictionary updates to minimize\ncontention."
+   },
+   {
+    "number": 8,
+    "text": "Semaphores: Counting Access Rights\nA semaphore is a synchronization primitive maintaining an internal\ninteger counter \ud835\udc46, initialized to represent available resource permits.\n\u2022 Operations:\n\u2022 wait(S) / P(S): Decrements \ud835\udc46. If \ud835\udc46\u22640, the calling thread blocks until \ud835\udc46>0.\n\u2022 signal(S) / V(S): Increments \ud835\udc46, unblocking a waiting thread.\n\u2022 Binary Semaphore vs. Mutex:\n\u2022 Binary Semaphore (\ud835\udc46=1): Similar to a Mutex, but lacks ownership tracking\n(any thread can release it).\n\u2022 Counting Semaphore (\ud835\udc46=\ud835\udc41): Manages access to bounded resource pools\n(e.g., maximum 5 database connections)."
+   },
+   {
+    "number": 9,
+    "text": "The Dark Side of Locks: Deadlocks\nA deadlock is a state where two or more threads are blocked forever,\neach waiting for a resource held by the other.\nThread A\nThread B\nLock 1\nLock 2\nwants\nwantsholds\nholds"
+   },
+   {
+    "number": 10,
+    "text": "The 4 Coffman Conditions for Deadlock\nDeadlock can only occur if all four conditions hold simultaneously:\n\u2022 Mutual Exclusion: At least one resource must be held in a non-shareable\nmode.\n\u2022 Hold and Wait: A thread holds at least one resource while waiting to acquire\nadditional resources held by other threads.\n\u2022 No Preemption: Resources cannot be forcibly taken away from a thread; they\ncan only be released voluntarily.\n\u2022 Circular Wait: A closed chain of threads exists, such that each thread holds a\nresource needed by the next thread in the chain.\nBreak any single condition, and deadlock becomes mathematically\nimpossible!"
+   },
+   {
+    "number": 11,
+    "text": "Shared Memory vs. Message Passing\n\u2022 Shared Memory (Lock-Based):\n\u2022 \"Threads share memory and synchronize via locks.\"\n\u2022 High risk of race conditions, deadlocks, and priority inversion.\n\u2022 Message-Passing Paradigm:\n\u2022 \"Do not communicate by sharing memory; instead, share memory by\ncommunicating.\" (Go proverb)\n\u2022 Processes/Threads maintain isolated private state and communicate strictly\nvia explicit thread-safe channels or mailboxes.\nA hybrid approach: Shared-memory thread pools communicate via\nthread-safe bounded queues (queue.Queue(maxsize)), providing built-\nin lock protection and backpressure."
+   },
+   {
+    "number": 12,
+    "text": "Communicating Sequential Processes (CSP)\n\u2022 Formulated by C.A.R. Hoare (1978). Popularized today by Go\n(goroutines/channels).\n\u2022 Core Principles:\n\u2022 Anonymous Channels: Processes do not know each other's identity; they only\nknow the Channel they write to or read from.\n\u2022 Synchronous Unbuffered Channels: Sending blocks until a receiver is ready\n(and vice versa), providing implicit synchronization.\nProcess A Process BThread-Safe Channel"
+   },
+   {
+    "number": 13,
+    "text": "The Actor Model\n\u2022 Origin: Formulated by Carl Hewitt (1973). Popularized by Erlang, Elixir,\nand Akka (Scala/Java).\n\u2022 Core Principles:\n\u2022 Actors as Primitive Units: Everything is an autonomous Actor with its own\nprivate state, behaviour, and mailbox.\n\u2022 Direct Addressing: Actors send asynchronous messages directly to another\nActor's known address (PID).\n\u2022 Sequential Mailbox Processing: An Actor processes incoming messages from\nits mailbox one at a time, eliminating internal locks and data races."
+   },
+   {
+    "number": 14,
+    "text": "Comparative Analysis: CSP vs. Actor Model\nFeature Communicating Sequential Processes (CSP) The Actor Model\nCommunication Target Named Channels (Indirect) Named Actors / PIDs (Direct)\nSynchronization Typically Synchronous (Rendezvous) Completely Asynchronous (Mailbox queuing)\nState Isolation Strict (Shared data passed by value/copy) Strict (No shared mutable state)\nFault Tolerance Managed via panic/recover channel patterns Built-in \"Let it crash\" Supervision Trees\nPrimary Examples Go, Clojure core.async Erlang, Elixir, Akka (Scala/Java)"
+   },
+   {
+    "number": 15,
+    "text": "Modern Runtimes: Event-Driven Async/Await\nOS Threads are heavy (1 MB stack per thread, high context-switch\ncost). Spawning 100,000 OS threads crashes the kernel.\nThe Solution: Co-operative Multitasking & Event Loops\n\u2022 Uses a single (or small pool of) OS threads to run thousands of lightweight\n\"tasks\".\n\u2022 When a task hits an I/O boundary (e.g., network request, database query), it\nyields control (await).\n\u2022 The Event Loop selects another ready task to execute while waiting for I/O\ncompletion."
+   },
+   {
+    "number": 16,
+    "text": "Visualizing the Single-Threaded Event Loop\nMain thread\nEvent Loop\nTask queue\nMonitor\ntask queue\nRun tasks until blocking\nI/O, pause them, hand\nover to OS\nCheck for completed I/O\nand unpause the tasks\nOS\nHandle I/O task\nNotify that the I/O task\nis done\nsubmit tasks\nLanguages Using This Model:\nJavaScript/Node.js, Python\n(asyncio), Rust (tokio), C#\n(async/await)."
+   },
+   {
+    "number": 17,
+    "text": "Python\u2019s Global Interpreter Lock (GIL)\n\u2022 The GIL is a mutual exclusion lock used by CPython to prevent\nmultiple native OS threads from executing Python bytecodes\nsimultaneously.\n\u2022 Why does the GIL exist?\n\u2022 CPython's memory management uses non-atomic reference counting.\nWithout the GIL, concurrent memory management would cause severe data\nraces.\n\u2022 Impact on Performance:\n\u2022 I/O-Bound Tasks: Threads release the GIL during I/O waits \u2192Excellent\nconcurrency gains.\n\u2022 CPU-Bound Tasks: Threads fight over the GIL \u2192Zero multi-core parallel\nspeedup (often slower due to lock contention overhead!).\nBecause file parsing is dominated by\nDisk I/O, Python OS threads release the\nGIL during file reads, making multi-\nthreading highly effective for batch log\nengines!"
+   },
+   {
+    "number": 18,
+    "text": "Workarounds for Python\u2019s GIL\n\u2022 Multiprocessing (multiprocessing module):\n\u2022 Spawns separate OS processes instead of threads. Each process gets its own\nPython interpreter instance and GIL.\n\u2022 Trade-off: Higher memory footprint and slower Inter-Process Communication\n(IPC).\n\u2022 C Extensions / Native Libraries:\n\u2022 Libraries like NumPy, PyTorch, or OpenCV release the GIL during heavy C/C++\nmatrix operations across multi-core CPUs/GPUs.\n\u2022 Alternative Runtimes:\n\u2022 Using free-threaded Python builds (e.g., Python 3.13+ experimental PEP 703\nGIL removal)."
+   },
+   {
+    "number": 19,
+    "text": "Choosing the right tool for the job\nWhat is your\nworkload?\nI/O-Bound\n(Network / DB / Disk Access)\nEvent Loop\n(Async / Await)\nNode.js, Go,\nPython asyncio\nOS Threads\n(Shared Memory)\nJava, C++, Rust\n(with Mutexes)\nCPU-Bound\n(Heavy Computation / Maths)\nMulti-Core\nParallelism\nC++, Rust, Python\nProcess\nMessage Passing\n(Actors / CSP)\nErlang, Go, Ray\n(Distributed)"
+   },
+   {
+    "number": 20,
+    "text": "Coursework Release (Friday)\n\u2022 Concurrent Programming Assignment\n\u2022 Task: Implement a thread-safe task queue and consumer pool handling\nshared resources without deadlocks or race conditions.\n1. Producer: Recursive file discoverer pushing to a bounded queue.\n2. Consumers: Worker thread pool parsing logs and updating global metrics.\n3. Termination: Graceful shutdown using sentinel values (\"poison pills\").\n\u2022 Weighting: Part of your core module assessment.\n\u2022 Deadline: Week 10.\nDon\u2019t forget you\u2019ve also got your programming paradigms project!"
+   },
+   {
+    "number": 21,
+    "text": "Key Takeaways:\n\u2022 Concurrency is about structure; parallelism is about execution.\n\u2022 Lock-based shared memory requires rigorous mutual exclusion, but risks\ndeadlocks (watch out for the 4 Coffman conditions!).\n\u2022 Message-passing (CSP and Actors) eliminates shared mutable state by design.\n\u2022 Understand your runtime (e.g., Async event loops vs. GIL constraints) before\nchoosing a concurrency pattern.\nComing Up Next Week: Memory Management & Safety (Stack vs. Heap,\nGarbage Collection Algorithms, Rust Ownership & Borrowing)."
+   },
+   {
+    "number": 22,
+    "text": "Coming up\u2026\n1. Overview; paradigms versus principles\n2. Names, scopes and bindings\n3. Types and abstract data types\n4. Control and call stacks\n5. Type systems: checking and equivalence\n6. Syntax versus semantics and the compiler pipeline\n7. Concurrency and parallelism\n8. Memory management and safety\n9. Low-level mechanics\n10. Domain-specific languages\n11. Logic programming and formal semantics\n12. Synthesis and revision"
+   }
+  ],
+  "facts": [
+   {
+    "id": "L8_f1",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "1. READ counter from RAM into Register \ud835\udc45\n2. ADD 1 to Register \ud835\udc45\n3. WRITE Register \ud835\udc45 back to memory location counter"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "process",
+    "data": {
+     "title": "Instruction-level counter increment",
+     "steps": [
+      "READ counter from RAM into Register R",
+      "ADD 1 to Register R",
+      "WRITE Register R back to memory location counter"
+     ]
+    }
+   },
+   {
+    "id": "L8_f2",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "High-level increment operations are not atomic at the instruction level:\n1. READ counter from RAM into Register \ud835\udc45\n2. ADD 1 to Register \ud835\udc45\n3. WRITE Register \ud835\udc45 back to memory location counter"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "High-level increment operations are atomic at the instruction level.",
+     "is_true": false,
+     "explanation": "High-level increment operations are not atomic at the instruction level."
+    }
+   },
+   {
+    "id": "L8_f3",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "4",
+     "quote": "Concurrency (Logical Structure):\n\u2022 The ability of an algorithm or program to be decomposed into out-of-order or\npartially ordered components.\n\u2022 Single Core: Interleaved execution via rapid context switching (time-slicing).\n\u2022 Core Concept: Dealing with many things at once.\nParallelism (Physical Execution):\n\u2022 The simultaneous execution of multiple computations on physically distinct\nprocessing units (multi-core CPUs, GPUs).\n\u2022 Multi-Core: Simultaneous hardware execution at the exact same instant \ud835\udc61.\n\u2022 Core Concept: Doing many things at once."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Execution Models",
+     "categories": [
+      {
+       "name": "Concurrency",
+       "members": [
+        "Logical Structure",
+        "Single Core",
+        "Dealing with many things at once"
+       ]
+      },
+      {
+       "name": "Parallelism",
+       "members": [
+        "Physical Execution",
+        "Multi-Core",
+        "Doing many things at once"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L8_f4",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "7",
+     "quote": "Perform file I/O and data parsing OUTSIDE the\nlock. Acquire the lock ONLY for instant\nnumerical/dictionary updates to minimize\ncontention."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "File I/O and data parsing should be performed inside the lock.",
+     "is_true": false,
+     "explanation": "File I/O and data parsing should be performed outside the lock to minimize contention."
+    }
+   },
+   {
+    "id": "L8_f5",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "9",
+     "quote": "A deadlock is a state where two or more threads are blocked forever,\neach waiting for a resource held by the other."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Deadlock",
+     "meaning": "a state where two or more threads are blocked forever, each waiting for a resource held by the other."
+    }
+   },
+   {
+    "id": "L8_f6",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "10",
+     "quote": "The 4 Coffman Conditions for Deadlock\nDeadlock can only occur if all four conditions hold simultaneously:\n\u2022 Mutual Exclusion: At least one resource must be held in a non-shareable\nmode.\n\u2022 Hold and Wait: A thread holds at least one resource while waiting to acquire\nadditional resources held by other threads.\n\u2022 No Preemption: Resources cannot be forcibly taken away from a thread; they\ncan only be released voluntarily.\n\u2022 Circular Wait: A closed chain of threads exists, such that each thread holds a\nresource needed by the next thread in the chain.\nBreak any single condition, and deadlock becomes mathematically\nimpossible!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "The 4 Coffman Conditions for Deadlock",
+     "categories": [
+      {
+       "name": "Mutual Exclusion",
+       "members": [
+        "At least one resource must be held in a non-shareable mode."
+       ]
+      },
+      {
+       "name": "Hold and Wait",
+       "members": [
+        "A thread holds at least one resource while waiting to acquire additional resources held by other threads."
+       ]
+      },
+      {
+       "name": "No Preemption",
+       "members": [
+        "Resources cannot be forcibly taken away from a thread; they can only be released voluntarily."
+       ]
+      },
+      {
+       "name": "Circular Wait",
+       "members": [
+        "A closed chain of threads exists, such that each thread holds a resource needed by the next thread in the chain."
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L8_f7",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "10",
+     "quote": "Break any single condition, and deadlock becomes mathematically\nimpossible!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Breaking any single Coffman condition makes deadlock mathematically impossible.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that breaking any single condition makes deadlock mathematically impossible."
+    }
+   },
+   {
+    "id": "L8_f8",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "10",
+     "quote": "Break any single condition, and deadlock becomes mathematically\nimpossible!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Breaking all four Coffman conditions simultaneously is required to make deadlock mathematically impossible.",
+     "is_true": false,
+     "explanation": "The slide states that breaking any single condition, not all four, makes deadlock mathematically impossible."
+    }
+   },
+   {
+    "id": "L8_f9",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "12",
+     "quote": "Synchronous Unbuffered Channels: Sending blocks until a receiver is ready\n(and vice versa), providing implicit synchronization."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Synchronous",
+     "meaning": "Sending blocks until a receiver is ready (and vice versa), providing implicit synchronization."
+    }
+   },
+   {
+    "id": "L8_f10",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "14",
+     "quote": "Feature Communicating Sequential Processes (CSP) The Actor Model\nCommunication Target Named Channels (Indirect) Named Actors / PIDs (Direct)\nSynchronization Typically Synchronous (Rendezvous) Completely Asynchronous (Mailbox queuing)\nState Isolation Strict (Shared data passed by value/copy) Strict (No shared mutable state)\nFault Tolerance Managed via panic/recover channel patterns Built-in \"Let it crash\" Supervision Trees\nPrimary Examples Go, Clojure core.async Erlang, Elixir, Akka (Scala/Java)"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Comparative Analysis: CSP vs. Actor Model",
+     "categories": [
+      {
+       "name": "Communication Target",
+       "members": [
+        "Named Channels (Indirect)",
+        "Named Actors / PIDs (Direct)"
+       ]
+      },
+      {
+       "name": "Synchronization",
+       "members": [
+        "Typically Synchronous (Rendezvous)",
+        "Completely Asynchronous (Mailbox queuing)"
+       ]
+      },
+      {
+       "name": "State Isolation",
+       "members": [
+        "Strict (Shared data passed by value/copy)",
+        "Strict (No shared mutable state)"
+       ]
+      },
+      {
+       "name": "Fault Tolerance",
+       "members": [
+        "Managed via panic/recover channel patterns",
+        "Built-in \"Let it crash\" Supervision Trees"
+       ]
+      },
+      {
+       "name": "Primary Examples",
+       "members": [
+        "Go, Clojure core.async",
+        "Erlang, Elixir, Akka (Scala/Java)"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L8_f11",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "15",
+     "quote": "OS Threads are heavy (1 MB stack per thread, high context-switch\ncost). Spawning 100,000 OS threads crashes the kernel."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Spawning 100,000 OS threads will crash the kernel.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that spawning 100,000 OS threads crashes the kernel."
+    }
+   },
+   {
+    "id": "L8_f12",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "15",
+     "quote": "OS Threads are heavy (1 MB stack per thread, high context-switch\ncost). Spawning 100,000 OS threads crashes the kernel."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "OS threads have a lightweight stack size of 1 KB per thread.",
+     "is_true": false,
+     "explanation": "The slide states that OS threads have a 1 MB stack per thread, making them heavy."
+    }
+   },
+   {
+    "id": "L8_f13",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "17",
+     "quote": "Python\u2019s Global Interpreter Lock (GIL)\n\u2022 The GIL is a mutual exclusion lock used by CPython to prevent\nmultiple native OS threads from executing Python bytecodes\nsimultaneously."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "GIL",
+     "meaning": "A mutual exclusion lock used by CPython to prevent multiple native OS threads from executing Python bytecodes simultaneously."
+    }
+   },
+   {
+    "id": "L8_f14",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "17",
+     "quote": "CPU-Bound Tasks: Threads fight over the GIL \u2192Zero multi-core parallel\nspeedup (often slower due to lock contention overhead!)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "CPU-bound tasks in Python achieve high multi-core parallel speedup due to the GIL.",
+     "is_true": false,
+     "explanation": "The slide states that CPU-bound tasks result in zero multi-core parallel speedup and often become slower due to lock contention overhead."
+    }
+   },
+   {
+    "id": "L8_f15",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "Workarounds for Python\u2019s GIL\n\u2022 Multiprocessing (multiprocessing module):\n\u2022 Spawns separate OS processes instead of threads. Each process gets its own\nPython interpreter instance and GIL.\n\u2022 Trade-off: Higher memory footprint and slower Inter-Process Communication\n(IPC).\n\u2022 C Extensions / Native Libraries:\n\u2022 Libraries like NumPy, PyTorch, or OpenCV release the GIL during heavy C/C++\nmatrix operations across multi-core CPUs/GPUs.\n\u2022 Alternative Runtimes:\n\u2022 Using free-threaded Python builds (e.g., Python 3.13+ experimental PEP 703\nGIL removal)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Workarounds for Python\u2019s GIL",
+     "categories": [
+      {
+       "name": "Multiprocessing",
+       "members": [
+        "multiprocessing module"
+       ]
+      },
+      {
+       "name": "C Extensions / Native Libraries",
+       "members": [
+        "NumPy",
+        "PyTorch",
+        "OpenCV"
+       ]
+      },
+      {
+       "name": "Alternative Runtimes",
+       "members": [
+        "free-threaded Python builds"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L8_f16",
+    "lecture_id": "L8",
+    "source": {
+     "kind": "slide",
+     "ref": "20",
+     "quote": "1. Producer: Recursive file discoverer pushing to a bounded queue.\n2. Consumers: Worker thread pool parsing logs and updating global metrics.\n3. Termination: Graceful shutdown using sentinel values (\"poison pills\")."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "process",
+    "data": {
+     "title": "Concurrent Programming Assignment",
+     "steps": [
+      "Producer: Recursive file discoverer pushing to a bounded queue.",
+      "Consumers: Worker thread pool parsing logs and updating global metrics.",
+      "Termination: Graceful shutdown using sentinel values (\"poison pills\")."
+     ]
+    }
+   }
+  ]
+ },
+ "L9": {
+  "pdf": "Lecture 9 - Memory Management and Safety.pdf",
+  "slides": [
+   {
+    "number": 1,
+    "text": "Programming Language Principles\nMemory Management & Safety\nStack vs. Heap, Garbage Collection Algorithms, and\nCompile-Time Safety Models\nProf Emma Norling\ne.j.norling@sheffield.ac.uk"
+   },
+   {
+    "number": 2,
+    "text": "Session Objectives\nBy the end of this lecture, you should be able to:\n1. Compare manual memory management, automatic runtime garbage\ncollection, and static ownership models.\n2. Explain key Garbage Collection (GC) algorithms: Reference Counting, Mark-\nand-Sweep, and Generational GC.\n3. Analyze how memory safety can be guaranteed statically at compile-time\n(using Rust as a conceptual case study).\n4. Evaluate runtime trade-offs between manual allocations (C), tracing garbage\ncollection (Java/Python), and zero-cost compile-time abstractions.\nNote for students: You are NOT expected to write or\nprogram in Rust for this module! Rust is used purely as a\nconceptual illustration of static memory safety."
+   },
+   {
+    "number": 3,
+    "text": "How Manual Memory Management Breaks\n\u2022 The Stack vs. The Heap:\n\u2022 Stack: Fast, deterministic, LIFO execution; managed automatically by frame\npointers.\n\u2022 Heap: Dynamic, unbounded lifetime; managed explicitly or via runtimes.\n\u2022 The Two Classic C Manual Allocation Hazards:\n\u2022 Use-After-Free / Dangling Pointers: Pointers pointing to heap memory that\nhas already been deallocated.\n\u2022 Memory Leaks: Allocated heap memory that is no longer reachable, but was\nnever freed.\n\u2022 The Security Impact: Up to 70% of all critical security vulnerabilities in\nproduction C/C++ software stem from memory corruption bugs!"
+   },
+   {
+    "number": 4,
+    "text": "Visualising Manual Memory Hazards\nDangling pointer (use-after-free)\np = malloc(sizeof(typeA));\n...\nfree(p);\nq = malloc(sizeof(typeB));\n...\na = p.counter;\nMemory leak\np = malloc(sizeof(typeA));\nq = malloc(sizeof(typeB));\np = q;\npointer \u2018p\u2019\npointer \u2018q\u2019 Object A\nHEAP\nObject B\nProblem! The object that p was pointing to\nhas been freed and has now been\noverwritten by a new object.\npointer \u2018p\u2019\npointer \u2018q\u2019\nObject A\nObject B\nHEAP\nProblem! The object that p was pointing to\nis no longer referenced and is taking up\nmemory. Without a reference, there is no\nway to free that memory!\nNOTE: This slide uses C/C++\nsyntax. You haven\u2019t covered that\nyet! It doesn\u2019t matter; this is just\nto illustrate the point."
+   },
+   {
+    "number": 5,
+    "text": "The Memory Management Spectrum\nModel Memory Allocation & Freeing Runtime Cost Primary Safety Mechanism Primary Languages\nManual Explicit (malloc / free) Minimal / Instant Developer Vigilance C, C++\nAutomatic (GC) Implicit (Managed Runtime) Stop-The-World Pauses Tracing / Ref Counting Java, Python, Go, JS\nCompile-Time Automatic via Scope Rules Zero Runtime Cost Compiler Static Analysis Rust"
+   },
+   {
+    "number": 6,
+    "text": "Garbage Collection Model 1: Reference Counting\n\u2022 Core Principle: Every object on the heap carries a metadata header\ncounter tracking how many references point to it.\n\u2022 Increment: When a reference is assigned or copied (+1).\n\u2022 Decrement: When a reference goes out of scope or is reassigned (-1).\n\u2022 Immediate Reclamation: When an object's reference count hits 0, its\nmemory is freed immediately.\n\u2022 Languages: Python (CPython), Swift, Objective-C."
+   },
+   {
+    "number": 7,
+    "text": "The Fatal Flaw of Reference Counting\nThe Cycle Problem:\n\u2022 Local variables a and b go out of\nscope.\n\u2022 Both reference counts decrement by\n1.\n\u2022 Object A still holds a pointer to Object\nB (count = 1).\n\u2022 Object B still holds a pointer to Object\nA (count = 1).\nNeither count ever reaches 0!\nBoth objects leak on the heap\nforever despite being completely\nunreachable by the program.\nObject A\n(count = 2)\nObject B\n(count = 2)\nLocal Var \u2018a\u2019 Local Var \u2018b\u2019\n(count = 1) (count = 1)"
+   },
+   {
+    "number": 8,
+    "text": "Garbage Collection Model 2: Mark-and-Sweep\nCore Principle: Periodically pauses execution to traverse the graph of\nall active objects on the heap.\n\u2022 Phase 1: Mark (Root-Set Traversal)\n\u2022 Start at Root Sets (Stack frames, CPU registers, Global variables).\n\u2022 Follow all reachable pointers recursively and set a \"mark bit\" to 1.\n\u2022 Phase 2: Sweep\n\u2022 Iterate linearly across the entire physical heap memory.\n\u2022 Any object with a mark bit of 0 is unreachable \u2192reclaim memory!\n\u2022 Reset all marked bits to 0 for the next cycle."
+   },
+   {
+    "number": 9,
+    "text": "Visualising Mark-and-Sweep\n\u2022 Note: Nodes 3 & 4 form a cyclic\nreference.\n\u2022 Sweep phase:\n\u2022 Nodes 1 & 2 are retained.\n\u2022 Nodes 3 & 4 are reclaimed (solving\nthe cyclic reference problem!).\nROOT SET\n(Stack/Globals)\nNode 2\nNode 4Node 3\nNode 1\nUNREACHABLE HEAP MEMORY\n(marked: 0) (marked: 0)\n(marked: 0)\n(marked: 0)(marked: 1)\n(marked: 1)"
+   },
+   {
+    "number": 10,
+    "text": "Advanced GC: Generational Garbage Collection\n\u2022 The Weak Generational Hypothesis: \"Most objects die young.\" (e.g.,\nshort-lived string concatenations, loop variables).\n\u2022 Heap Partitioning:\n\u2022 Young Generation (Eden / Survivor Spaces): Where new objects are\nallocated. Scanned frequently using fast, lightweight GC cycles (\"Minor GC\").\n\u2022 Old Generation (Tenured): Objects that survive multiple young-generation GC\ncollections are promoted here. Scanned rarely (\"Major GC / Full GC\").\n\u2022 Benefit: Reduces overall GC overhead by focusing scanning efforts\nwhere 90%+ of dead objects lie."
+   },
+   {
+    "number": 11,
+    "text": "Shift to Static Safety: Eliminating GC Overhead\nThe Problem with Tracing GC:\n\u2022 Runtime Overhead: Consumes extra RAM (1.5x\u20132x heap headroom required).\n\u2022 Non-Determinism: \"Stop-the-World\" pauses create unpredicted latency\nspikes (problematic for real-time systems, graphics engines, embedded OS).\nCan a language enforce memory safety statically at compile time\nwithout manual malloc/free and without a runtime Garbage Collector?"
+   },
+   {
+    "number": 12,
+    "text": "Case Study: Compile-Time Ownership (Rust)\n\u2022 (Reminder): You will not be asked to code in Rust. We use Rust purely\nas a real-world case study of an Affine Type System.\n\u2022 The Core Premise: Eliminate runtime GC pauses by pushing memory\nsafety validation entirely into compiler analysis.\n\u2022 The Three Rules of Ownership:\n\u2022 Every value in memory has a variable called its owner.\n\u2022 There can only be one owner at a time.\n\u2022 When the owner variable goes out of scope, the value's memory is\nautomatically deallocated."
+   },
+   {
+    "number": 13,
+    "text": "Ownership Transfer (\u201cMoves\u201d) vs Deep Copying\n\u2022 Conceptual Example (Illustrative Rust Pseudo-Code):\nlet s1 = String::from(\"hello\"); // s1 owns the heap string\nlet s2 = s1; // Ownership MOVES from s1 to s2!\n// Attempting to print s1 now causes a COMPILE ERROR:\n// \"Use of moved value: s1\u201d\n\u2022 Why does the compiler enforce this?\n\u2022 If both s1 and s2 were allowed to own the same heap memory, both would\ntry to free it when going out of scope \u2192Double-Free Memory Corruption!\n\u2022 Instead of making expensive deep copies or running a runtime GC, the\ncompiler simply invalidates s1 statically at compile time."
+   },
+   {
+    "number": 14,
+    "text": "Affine Borrowing Rules\nReferences without Ownership\n\u2022 The Borrowing Problem: Passing ownership into every function call is\ntedious. Languages solve this using Borrowing (temporary\nreferences).\n\u2022 The Two Mutually Exclusive Borrowing Rules:\n\u2022 Immutable Borrowing (&T): You can have any number of immutable\nreferences reading data simultaneously.\n\u2022 Mutable Borrowing (&mut T): You can have exactly ONE mutable reference\nwriting to data at a time.\n\u2022 Analogy: Multiple people can READ a book at once, or ONE person\ncan WRITE in the book\u2014never both simultaneously!"
+   },
+   {
+    "number": 15,
+    "text": "How Borrowing Guarantees Static Safety\n\u2022 Eliminating Data Races & Dangling Pointers at Compile Time:\n\u2022 You cannot mutate data while another reference is reading it \u2192Prevents Data\nRaces!\n\u2022 References cannot outlive the scope of the data they point to \u2192Prevents\nDangling Pointers!\n\u2022 Zero-Cost Abstractions:\n\u2022 No Garbage Collector checking counters at runtime.\n\u2022 No manual free() memory bugs.\n\u2022 The binary runs as fast as C code, but with compiler-proven memory safety."
+   },
+   {
+    "number": 16,
+    "text": "Comparative Analysis\nMetric Manual (e.g., C) Tracing GC (e.g., Java, Go) Ownership (e.g., Rust)\nExecution Speed Blazing Fast Medium / Variable (GC pauses) Blazing Fast\nMemory Footprint Minimal High (Extra heap headroom) Minimal\nDeveloper Overhead Extremely High Very Low Medium (Compiler Learning Curve)\nMemory Safety Unsafe (Pointers/Bugs) Safe (Runtime Enforced) Safe (Compile-time Enforced)\nDeterministic Lifetime Yes No (Non-deterministic sweeps) Yes (Scope-based RAII)"
+   },
+   {
+    "number": 17,
+    "text": "Choosing a Memory Strategy\nWhat are your system\nconstraints?\nMaximum productivity /\nWeb apps / Business logic\nAutomatic GC\n(ref counting)\nPython,\nSwift\nAutomatic GC\n(mark & sweep)\nJava, C#, GO\nStrict real-time latency\n/ low memory footprint\nManual\nallocation\nC, C++\nCompile-time\nownership\nRust"
+   },
+   {
+    "number": 18,
+    "text": "Summary of Memory Management Paradigms\n\u2022 Manual Management (C): Developer has full control. Fast, but highly\nprone to memory leaks and security exploits.\n\u2022 Reference Counting (Python/Swift): Deterministic cleanup, but fails\non cyclic structures and incurs counter update overhead.\n\u2022 Mark-and-Sweep (Java/Go): Handles cyclic graphs effortlessly, but\nrequires \"Stop-the-World\" pauses and higher memory footprints.\n\u2022 Static Ownership (Rust Case Study): Enforces lifetime and borrowing\nrules at compile time, providing memory safety without GC overhead."
+   },
+   {
+    "number": 19,
+    "text": "Looking Ahead\n\u2022 Connecting the Dots:\n\u2022 Today, we looked at how high-level runtimes (Java/Python) and static modern\ncompilers (Rust) insulate programmers from memory bugs.\n\u2022 Next Week: We drop down to the bare metal!\n\u2022 Coming Up in Week 9: Low-Level Mechanics & C Systems\nProgramming\n\u2022 Raw Pointers and Address Arithmetic\n\u2022 Manual Memory Allocation (malloc, calloc, realloc, free)\n\u2022 Struct Padding, Byte Alignment, and Memory Layouts\nDon\u2019t forget you\u2019ve now got TWO active\nprogramming assignments \u2013 and the\nconcurrent programming assignment is\ndue soon. For that assignment, remember\nto ensure worker threads cleanly handle\nexceptions so that task_done() is always\ninvoked on the shared queue!"
+   },
+   {
+    "number": 20,
+    "text": "Coming up\u2026\n1. Overview; paradigms versus principles\n2. Names, scopes and bindings\n3. Types and abstract data types\n4. Control and call stacks\n5. Type systems: checking and equivalence\n6. Syntax versus semantics and the compiler pipeline\n7. Concurrency and parallelism\n8. Memory management and safety\n9. Low-level mechanics\n10. Domain-specific languages\n11. Logic programming and formal semantics\n12. Synthesis and revision"
+   },
+   {
+    "number": 21,
+    "text": "Addendum: Why not always use Rust?\n(You might ask yourself this by the end of the lecture\u2026 this material is\nnot examinable)\nSoftware engineering is a discipline of trade-offs. While Rust provides\nunmatched runtime performance and safety guarantees, those benefits\ncome at significant operational, human, and economic costs.\n5 core trade-off are explored over the next slides."
+   },
+   {
+    "number": 22,
+    "text": "The Productivity Cost: The \"Borrow Checker\" Learning Curve\n\u2022 The \"Fighting the Compiler\" Experience: In languages like Python,\nJava, or Go, writing code is fast because the runtime or GC defers\nmemory decisions to execution time. In Rust, the developer must\nprove to the compiler at compile time that every single reference,\npointer, and lifetime is mathematically safe.\n\u2022 Slower Initial Development: Satisfying the borrow checker requires\nrigorous upfront architectural planning. For rapid prototyping, early-\nstage startups, or domain-specific logic (e.g., business rules, simple\nweb endpoints), the cognitive overhead of Rust often slows down\nproduct delivery compared to Python, Go, or TypeScript."
+   },
+   {
+    "number": 23,
+    "text": "Development Velocity & Compilation Overhead\n\u2022 Extremely Slow Compile Times: Rust\u2019s compiler does massive\namounts of work\u2014type inference, generic monomorphization,\nborrow checking, lifetime analysis, and LLVM optimization passes.\nLarge Rust codebases can take minutes (or hours) to compile from\nscratch, degrading the rapid feedback loop developers enjoy in\ninterpreted or light-compiled languages.\n\u2022 Developer Ergonomics: Iterative \"trial-and-error\" programming is\nfrustrating in Rust because code that is 95% logically correct will\nsimply refuse to compile if memory lifetime boundaries aren't\nperfectly satisfied."
+   },
+   {
+    "number": 24,
+    "text": "Legacy Ecosystems & Interoperability\n\u2022 Trillions of Lines of C/C++: Production software relies on decades of\nhighly optimized, heavily battle-tested C/C++ infrastructure (operating\nsystem kernels, database engines like PostgreSQL/MySQL, game\nengines, graphics drivers, embedded firmware).\n\u2022 Rewriting is Risky and Expensive: Replacing a functional, 20-year-old\nC++ engine with Rust costs millions of dollars and introduces\noperational risk. While Rust interfaces well with C via Foreign\nFunction Interfaces (FFI), rewriting existing infrastructure rarely yields\na net positive return on investment unless safety is the absolute top\npriority."
+   },
+   {
+    "number": 25,
+    "text": "Garbage Collection is Often \"Good Enough\"\n\u2022 When GC Pauses Don't Matter: For the vast majority of application\nsoftware (web APIs, microservices, enterprise internal tools),\nmicrosecond Garbage Collection pauses in Go, Java, or C# have zero\nnoticeable impact on end users.\n\u2022 Simpler Mental Model: Garbage-collected languages allow\ndevelopers to focus 100% of their brainpower on business logic rather\nthan memory layout, ownership transfers, and reference lifetimes."
+   },
+   {
+    "number": 26,
+    "text": "Hiring & Talent Pool Constraints\n\u2022 Market Availability: There are millions of proficient Java, Python,\nJavaScript, and C++ developers worldwide. The pool of experienced\nRust engineers is significantly smaller, making it harder and more\nexpensive for engineering organizations to hire, build teams, and\nonboard junior developers."
+   }
+  ],
+  "facts": [
+   {
+    "id": "L9_f1",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "Stack: Fast, deterministic, LIFO execution; managed automatically by frame\npointers."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Stack",
+     "meaning": "Fast, deterministic, LIFO execution; managed automatically by frame pointers."
+    }
+   },
+   {
+    "id": "L9_f2",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "Heap: Dynamic, unbounded lifetime; managed explicitly or via runtimes."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Heap",
+     "meaning": "Dynamic, unbounded lifetime; managed explicitly or via runtimes."
+    }
+   },
+   {
+    "id": "L9_f3",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "Use-After-Free / Dangling Pointers: Pointers pointing to heap memory that\nhas already been deallocated."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Dangling Pointers",
+     "meaning": "Pointers pointing to heap memory that has already been deallocated."
+    }
+   },
+   {
+    "id": "L9_f4",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "Memory Leaks: Allocated heap memory that is no longer reachable, but was\nnever freed."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Memory Leaks",
+     "meaning": "Allocated heap memory that is no longer reachable, but was never freed."
+    }
+   },
+   {
+    "id": "L9_f5",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "The Security Impact: Up to 70% of all critical security vulnerabilities in\nproduction C/C++ software stem from memory corruption bugs!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Up to 70% of all critical security vulnerabilities in production C/C++ software stem from memory corruption bugs.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that up to 70% of all critical security vulnerabilities in production C/C++ software stem from memory corruption bugs."
+    }
+   },
+   {
+    "id": "L9_f6",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "3",
+     "quote": "The Security Impact: Up to 70% of all critical security vulnerabilities in\nproduction C/C++ software stem from memory corruption bugs!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Up to 20% of all critical security vulnerabilities in production C/C++ software stem from memory corruption bugs.",
+     "is_true": false,
+     "explanation": "The slide states that up to 70%, not 20%, of critical security vulnerabilities stem from memory corruption bugs."
+    }
+   },
+   {
+    "id": "L9_f7",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "5",
+     "quote": "Model Memory Allocation & Freeing Runtime Cost Primary Safety Mechanism Primary Languages\nManual Explicit (malloc / free) Minimal / Instant Developer Vigilance C, C++\nAutomatic (GC) Implicit (Managed Runtime) Stop-The-World Pauses Tracing / Ref Counting Java, Python, Go, JS\nCompile-Time Automatic via Scope Rules Zero Runtime Cost Compiler Static Analysis Rust"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "The Memory Management Spectrum",
+     "categories": [
+      {
+       "name": "Manual",
+       "members": [
+        "C",
+        "C++"
+       ]
+      },
+      {
+       "name": "Automatic (GC)",
+       "members": [
+        "Java",
+        "Python",
+        "Go",
+        "JS"
+       ]
+      },
+      {
+       "name": "Compile-Time",
+       "members": [
+        "Rust"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L9_f8",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "6",
+     "quote": "Immediate Reclamation: When an object's reference count hits 0, its\nmemory is freed immediately."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Reclamation",
+     "meaning": "When an object's reference count hits 0, its memory is freed immediately."
+    }
+   },
+   {
+    "id": "L9_f9",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "8",
+     "quote": "Phase 1: Mark (Root-Set Traversal)\n\u2022 Start at Root Sets (Stack frames, CPU registers, Global variables).\n\u2022 Follow all reachable pointers recursively and set a \"mark bit\" to 1.\n\u2022 Phase 2: Sweep\n\u2022 Iterate linearly across the entire physical heap memory.\n\u2022 Any object with a mark bit of 0 is unreachable \u2192reclaim memory!\n\u2022 Reset all marked bits to 0 for the next cycle."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "process",
+    "data": {
+     "title": "Mark-and-Sweep",
+     "steps": [
+      "Start at Root Sets (Stack frames, CPU registers, Global variables).",
+      "Follow all reachable pointers recursively and set a \"mark bit\" to 1.",
+      "Iterate linearly across the entire physical heap memory.",
+      "Any object with a mark bit of 0 is unreachable -> reclaim memory!",
+      "Reset all marked bits to 0 for the next cycle."
+     ]
+    }
+   },
+   {
+    "id": "L9_f10",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "9",
+     "quote": "Sweep phase:\n\u2022 Nodes 1 & 2 are retained.\n\u2022 Nodes 3 & 4 are reclaimed (solving\nthe cyclic reference problem!)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "During the sweep phase in Mark-and-Sweep, nodes 3 and 4 are retained while nodes 1 and 2 are reclaimed.",
+     "is_true": false,
+     "explanation": "Nodes 1 and 2 are retained, and nodes 3 and 4 are reclaimed."
+    }
+   },
+   {
+    "id": "L9_f11",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "10",
+     "quote": "Heap Partitioning:\n\u2022 Young Generation (Eden / Survivor Spaces): Where new objects are\nallocated. Scanned frequently using fast, lightweight GC cycles (\"Minor GC\").\n\u2022 Old Generation (Tenured): Objects that survive multiple young-generation GC\ncollections are promoted here. Scanned rarely (\"Major GC / Full GC\")."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Heap Partitioning",
+     "categories": [
+      {
+       "name": "Young Generation",
+       "members": [
+        "Eden",
+        "Survivor Spaces"
+       ]
+      },
+      {
+       "name": "Old Generation",
+       "members": [
+        "Tenured"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L9_f12",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "10",
+     "quote": "The Weak Generational Hypothesis: \"Most objects die young.\" (e.g.,\nshort-lived string concatenations, loop variables)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "definition",
+    "data": {
+     "term": "Hypothesis",
+     "meaning": "Most objects die young."
+    }
+   },
+   {
+    "id": "L9_f13",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "11",
+     "quote": "Runtime Overhead: Consumes extra RAM (1.5x\u20132x heap headroom required)."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Tracing GC consumes extra RAM requiring 1.5x to 2x heap headroom.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that tracing GC runtime overhead consumes extra RAM requiring 1.5x\u20132x heap headroom."
+    }
+   },
+   {
+    "id": "L9_f14",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "13",
+     "quote": "If both s1 and s2 were allowed to own the same heap memory, both would\ntry to free it when going out of scope \u2192Double-Free Memory Corruption!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Allowing both s1 and s2 to own the same heap memory leads to double-free memory corruption.",
+     "is_true": true,
+     "explanation": "Both would try to free the same heap memory when going out of scope, causing double-free memory corruption."
+    }
+   },
+   {
+    "id": "L9_f15",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "14",
+     "quote": "The Two Mutually Exclusive Borrowing Rules:\n\u2022 Immutable Borrowing (&T): You can have any number of immutable\nreferences reading data simultaneously.\n\u2022 Mutable Borrowing (&mut T): You can have exactly ONE mutable reference\nwriting to data at a time."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Borrowing Rules",
+     "categories": [
+      {
+       "name": "Immutable Borrowing",
+       "members": [
+        "You can have any number of immutable references reading data simultaneously"
+       ]
+      },
+      {
+       "name": "Mutable Borrowing",
+       "members": [
+        "You can have exactly ONE mutable reference writing to data at a time"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L9_f16",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "15",
+     "quote": "References cannot outlive the scope of the data they point to \u2192Prevents\nDangling Pointers!"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "References can outlive the scope of the data they point to.",
+     "is_true": false,
+     "explanation": "References cannot outlive the scope of the data they point to, which prevents dangling pointers."
+    }
+   },
+   {
+    "id": "L9_f17",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "17",
+     "quote": "Choosing a Memory Strategy\nWhat are your system\nconstraints?\nMaximum productivity /\nWeb apps / Business logic\nAutomatic GC\n(ref counting)\nPython,\nSwift\nAutomatic GC\n(mark & sweep)\nJava, C#, GO\nStrict real-time latency\n/ low memory footprint\nManual\nallocation\nC, C++\nCompile-time\nownership\nRust"
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Memory Strategies by System Constraints",
+     "categories": [
+      {
+       "name": "Automatic GC (ref counting)",
+       "members": [
+        "Python",
+        "Swift"
+       ]
+      },
+      {
+       "name": "Automatic GC (mark & sweep)",
+       "members": [
+        "Java",
+        "C#",
+        "GO"
+       ]
+      },
+      {
+       "name": "Manual allocation",
+       "members": [
+        "C",
+        "C++"
+       ]
+      },
+      {
+       "name": "Compile-time ownership",
+       "members": [
+        "Rust"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L9_f18",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "Summary of Memory Management Paradigms\n\u2022 Manual Management (C): Developer has full control. Fast, but highly\nprone to memory leaks and security exploits.\n\u2022 Reference Counting (Python/Swift): Deterministic cleanup, but fails\non cyclic structures and incurs counter update overhead.\n\u2022 Mark-and-Sweep (Java/Go): Handles cyclic graphs effortlessly, but\nrequires \"Stop-the-World\" pauses and higher memory footprints.\n\u2022 Static Ownership (Rust Case Study): Enforces lifetime and borrowing\nrules at compile time, providing memory safety without GC overhead."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "category",
+    "data": {
+     "title": "Summary of Memory Management Paradigms",
+     "categories": [
+      {
+       "name": "Manual Management",
+       "members": [
+        "C"
+       ]
+      },
+      {
+       "name": "Reference Counting",
+       "members": [
+        "Python",
+        "Swift"
+       ]
+      },
+      {
+       "name": "Mark-and-Sweep",
+       "members": [
+        "Java",
+        "Go"
+       ]
+      },
+      {
+       "name": "Static Ownership",
+       "members": [
+        "Rust"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "L9_f19",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "Reference Counting (Python/Swift): Deterministic cleanup, but fails\non cyclic structures and incurs counter update overhead."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Reference counting in Python and Swift fails on cyclic structures.",
+     "is_true": true,
+     "explanation": "The slide explicitly states that reference counting fails on cyclic structures."
+    }
+   },
+   {
+    "id": "L9_f20",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "Mark-and-Sweep (Java/Go): Handles cyclic graphs effortlessly, but\nrequires \"Stop-the-World\" pauses and higher memory footprints."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Mark-and-sweep in Java and Go requires stop-the-world pauses and higher memory footprints.",
+     "is_true": true,
+     "explanation": "The slide explicitly lists stop-the-world pauses and higher memory footprints for mark-and-sweep."
+    }
+   },
+   {
+    "id": "L9_f21",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "18",
+     "quote": "Manual Management (C): Developer has full control. Fast, but highly\nprone to memory leaks and security exploits."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Manual management in C is completely immune to security exploits.",
+     "is_true": false,
+     "explanation": "The slide states that manual management in C is highly prone to memory leaks and security exploits."
+    }
+   },
+   {
+    "id": "L9_f22",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "25",
+     "quote": "When GC Pauses Don't Matter: For the vast majority of application\nsoftware (web APIs, microservices, enterprise internal tools),\nmicrosecond Garbage Collection pauses in Go, Java, or C# have zero\nnoticeable impact on end users."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "Microsecond Garbage Collection pauses in Go, Java, or C# have zero noticeable impact on end users for the vast majority of application software.",
+     "is_true": true,
+     "explanation": "The slide states that for web APIs, microservices, and enterprise internal tools, GC pauses have zero noticeable impact."
+    }
+   },
+   {
+    "id": "L9_f23",
+    "lecture_id": "L9",
+    "source": {
+     "kind": "slide",
+     "ref": "26",
+     "quote": "Market Availability: There are millions of proficient Java, Python,\nJavaScript, and C++ developers worldwide. The pool of experienced\nRust engineers is significantly smaller, making it harder and more\nexpensive for engineering organizations to hire, build teams, and\nonboard junior developers."
+    },
+    "review": null,
+    "approval": "pending",
+    "edited": false,
+    "difficulty": null,
+    "type": "claim",
+    "data": {
+     "statement": "The pool of experienced Rust engineers is significantly larger than the pool of Java, Python, JavaScript, and C++ developers.",
+     "is_true": false,
+     "explanation": "The slide states that the pool of experienced Rust engineers is significantly smaller, not larger."
+    }
+   }
+  ]
+ }
+}
