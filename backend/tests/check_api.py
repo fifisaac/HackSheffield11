@@ -607,13 +607,25 @@ try:
     raise AssertionError("should have been skipped")
 except game_builders.Skip as e:
     assert str(e) == "only 1 of 5 definitions could be placed so they cross; needs 5", e
-# Exactly 5 that cross is enough; more than 12 is capped at 12.
+# Exactly 5 that cross is enough.
 [five] = asyncio.run(game_builders.crossword("x", definitions(LECTURES["compilers"][:5])))
 assert len(five.items) == 5
+# No fixed cap: with 20 terms, the 18 tried are the 3 longest plus the 15 shortest, and the 15 x 15 grid
+# decides how many fit. The 2 middle-length terms left untried are logged.
 many = LECTURES["concurrency"] + LECTURES["memory"] + LECTURES["names"]
-[big] = asyncio.run(game_builders.crossword("x", definitions(many)))
+usable = [e.word for e in cw_layout.choose_words(definitions(many))[0]]
+pool, anchors = cw_layout.pick_pool(usable)
+rest = set(pool) - anchors
+untried = set(usable) - set(pool)
+assert len(usable) == 20 and len(pool) == 18 and len(anchors) == 3 and anchors <= set(pool), (pool, anchors)
+assert {"CONCURRENCY", "PARALLELISM"} <= anchors, anchors  # the two longest terms
+assert min(map(len, anchors)) >= max(map(len, rest | untried)), "anchors are the longest terms"
+assert len(untried) == 2 and min(map(len, untried)) >= max(map(len, rest)), "the rest are the shortest"
+[big] = asyncio.run(game_builders.crossword("x_many", definitions(many)))
 grid_ok(big.model_dump())
-assert len(big.items) == 12, len(big.items)
+assert len(big.items) > 12, f"no 12-word cap any more, got {len(big.items)}"
+notes = [msg for _, _, msg in log_of("x_many") if msg.startswith("Crossword left out")]
+assert notes and "not tried (at most 18 terms are, favouring the shortest)" in notes[0], notes
 print("crossword word choice ok")
 
 # A student plays the crossword: not quite, hint, solved; then another word right first time.
