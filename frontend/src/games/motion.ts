@@ -2,6 +2,8 @@
 // the words on screen always say what happened, and nothing moves when the
 // student has asked for reduced motion. No sound, ever.
 
+import { useCallback, useLayoutEffect, useRef } from "react";
+
 function reduced(): boolean {
   return typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -13,9 +15,25 @@ function run(el: Target, frames: Keyframe[], options: KeyframeAnimationOptions) 
   (el as HTMLElement).animate(frames, options);
 }
 
-/** Runs after React has drawn the latest answer, so the elements exist. */
-export function afterPaint(fn: () => void) {
-  requestAnimationFrame(() => requestAnimationFrame(fn));
+/**
+ * Queues motion for the moment React has put the latest answer on the page, before the browser
+ * shows it, so new content never flashes in its final state and then jumps to the animation's
+ * first frame. Falls back to the next frame if no render follows.
+ */
+export function useAfterRender() {
+  const queue = useRef<(() => void)[]>([]);
+  useLayoutEffect(() => {
+    queue.current.splice(0).forEach((fn) => fn());
+  });
+  return useCallback((fn: () => void) => {
+    queue.current.push(fn);
+    requestAnimationFrame(() => {
+      const i = queue.current.indexOf(fn);
+      if (i === -1) return;
+      queue.current.splice(i, 1);
+      fn();
+    });
+  }, []);
 }
 
 /** A right answer: a quick swell. */

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { AnswerOut, Item, Source } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
-import { afterPaint, burst, pop, riseIn, shake } from "../motion";
-import { ProgressBar, ScoreCard } from "../parts";
+import { burst, pop, riseIn, shake, useAfterRender } from "../motion";
+import { ScoreCard } from "../parts";
 import SourceNote from "../SourceNote";
 import { choiceClass, focusFirst, type ChoiceState } from "../ui";
 
@@ -19,7 +19,8 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
   const allDone = game.items.length > 0 && finished.length === game.items.length;
 
   // After a pick, the step's buttons are disabled, so move focus on rather than losing it.
-  useEffect(() => {
+  // Runs before the browser paints, so the score card animates in without a flash.
+  useLayoutEffect(() => {
     if (!answeredId || !results.has(answeredId)) return;
     setAnsweredId(null);
     const from = game.items.findIndex((i) => i.id === answeredId);
@@ -28,10 +29,8 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
       focusFirst(listRef.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(next.id)}"]`) ?? null);
     } else {
       summaryRef.current?.focus();
-      afterPaint(() => {
-        riseIn(summaryRef.current?.closest("[data-score]"));
-        burst(summaryRef.current);
-      });
+      riseIn(summaryRef.current?.closest("[data-score]"));
+      burst(summaryRef.current);
     }
   });
 
@@ -55,10 +54,7 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <p className="text-sm text-slate-600">Put the steps in order: pick where each one goes.</p>
-        <ProgressBar done={finished.length} total={game.items.length} label="Steps placed" />
-      </div>
+      <p className="text-sm text-slate-600">Put the steps in order: pick where each one goes.</p>
       <ol ref={listRef} className="space-y-2">
         {game.items.map((item) => (
           <Step
@@ -123,6 +119,7 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const stepRef = useRef<HTMLLIElement>(null);
+  const afterRender = useAfterRender();
   const finished = result !== null;
   const answerText = item.options.find((o) => o.id === result?.answer)?.text;
 
@@ -132,7 +129,7 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
     setError(false);
     try {
       const answered = await onAnswer(optionId);
-      afterPaint(() => {
+      afterRender(() => {
         const root = stepRef.current;
         const picked = root?.querySelector(`[data-option="${CSS.escape(optionId)}"]`);
         if (answered.correct) {

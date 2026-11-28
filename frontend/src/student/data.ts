@@ -5,7 +5,7 @@ import sampleGames from "../../../contracts/samples/student_games.json";
 import { api } from "../shared/api";
 import type { AnswerIn, AnswerOut, ItemProgress, Lecture, StudentGame } from "../shared/contracts";
 
-// Until the student routes exist on the backend, fall back to contracts/samples/.
+// With no backend running (sample mode, or the server is down), fall back to contracts/samples/.
 // `sample` tells the screen which one it got, so it can say so.
 export type Loaded<T> = { data: T; sample: boolean };
 

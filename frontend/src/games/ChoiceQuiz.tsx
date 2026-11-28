@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnswerOut, Item, ItemProgress, Option } from "../shared/contracts";
 import type { GameProps } from "../shared/game";
-import { afterPaint, burst, pop, riseIn, shake } from "./motion";
+import { burst, pop, riseIn, shake, useAfterRender } from "./motion";
 import { ResultBox, ScoreCard } from "./parts";
 import SourceNote from "./SourceNote";
 import { choiceClass, focusFirst, primaryButton, quietButton, type ChoiceState } from "./ui";
@@ -32,6 +32,7 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
   const itemRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
+  const afterRender = useAfterRender();
 
   const item = game.items[index];
   const done = item ? results.get(item.id) : undefined;
@@ -52,7 +53,7 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
     setIndex(to);
     setFocusTarget(finishing ? "summary" : "item");
     if (finishing) {
-      afterPaint(() => {
+      afterRender(() => {
         const card = summaryRef.current?.closest("[data-score]");
         riseIn(card);
         burst(summaryRef.current);
@@ -132,6 +133,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const fieldsetRef = useRef<HTMLFieldSetElement>(null);
+  const afterRender = useAfterRender();
   const finished = result !== null;
   const answerText = options.find((o) => o.id === result?.answer)?.text;
 
@@ -141,7 +143,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
     setError(false);
     try {
       const answered = await onAnswer(optionId);
-      afterPaint(() => {
+      afterRender(() => {
         const root = fieldsetRef.current;
         const picked = root?.querySelector(`[data-option="${CSS.escape(optionId)}"]`);
         if (answered.correct) {
