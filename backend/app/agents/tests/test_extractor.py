@@ -1,5 +1,5 @@
 # Run from the repo root: .venv/bin/python backend/app/agents/tests/test_extractor.py  (no key needed, OpenRouter is faked)
-import asyncio, json, os, sys
+import asyncio, collections, json, os, sys
 sys.path.insert(0, "backend")
 from pydantic import TypeAdapter
 from models import Fact, Slide
@@ -43,8 +43,47 @@ print("OK  slide tag cannot be closed from slide text")
 
 # 3. Batching: 20 slides -> 3 calls
 many = [Slide(number=i, text=f"slide {i}") for i in range(1, 21)]
-prompts.clear(); asyncio.run(ex.extract_facts("l", many)); assert len(prompts) == 3
-print("OK  20 slides -> 3 calls")
+prompts.clear(); asyncio.run(ex.extract_facts("l", many)); assert len(prompts) == 4 and "Second pass" in prompts[-1]
+assert all('<slide number="20">' in prompts[-1] for _ in [0])  # the top-up sees the whole lecture
+print("OK  20 slides -> 3 calls, plus 1 top-up because nothing was found")
+
+# Top-up: asks only for what the games are short of, keeps only those types, renumbers in slide order
+D = lambda n, term: {"type": "definition", "slide": n, "quote": f"{term} is thing {n}", "term": term, "meaning": f"Thing {n}"}
+C = lambda n, i: {"type": "claim", "slide": n, "quote": f"claim {i}", "statement": f"Claim {i}.", "is_true": i % 2 == 0, "explanation": "x"}
+deck = [ex.Slide(number=n, text=" ".join(f"{t} is thing {n}" for t in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India"]) + " " + " ".join(f"claim {i}" for i in range(20))) for n in (1, 2)]
+first = [D(1, "Alpha"), D(1, "Bravo")] + [C(1, i) for i in range(8)] + [
+    {"type": "category", "slide": 1, "quote": "claim 1", "title": "Groups", "categories": [{"name": "A", "members": ["a", "b", "c"]}, {"name": "B", "members": ["d"]}]},
+    {"type": "category", "slide": 2, "quote": "claim 2", "title": "More", "categories": [{"name": "C", "members": ["e", "f", "g"]}, {"name": "D", "members": ["h"]}]},
+    {"type": "process", "slide": 1, "quote": "claim 3", "title": "P", "steps": ["s1", "s2", "s3"]},
+    {"type": "process", "slide": 2, "quote": "claim 4", "title": "Q", "steps": ["t1", "t2", "t3"]}]
+extra = [D(2, "Charlie"), D(2, "Delta"), D(2, "Echo"), D(1, "Foxtrot"), D(2, "Golf"), D(2, "Hotel"), C(2, 15)]  # a stray claim
+asked = []
+async def two_pass(prompt):
+    asked.append(prompt)
+    out = extra if "Second pass" in prompt else first
+    return json.dumps({"facts": [{k: None for k in ex._FIELDS} | r for r in out]})
+ex._call_model = two_pass
+before = ex.shortfall([ex._to_fact(ex._RawFact(**({k: None for k in ex._FIELDS} | r)), "l", f"f{i}") for i, r in enumerate(first)])
+assert before == {"definition": 6}, before
+got = asyncio.run(ex.extract_facts("l", deck))
+assert len(asked) == 2 and "at least 6 more definitions" in asked[1] and "claims" not in asked[1].split("<found>")[0].split("Find these")[1]
+assert "definition: Alpha" in asked[1]  # already-found facts are listed so they are not repeated
+kinds = collections.Counter(f.type for f in got)
+assert kinds["definition"] == 8 and kinds["claim"] == 8, kinds  # stray claim from the top-up ignored
+assert [f.id for f in got] == [f"l_f{i}" for i in range(1, len(got) + 1)] and [int(f.source.ref) for f in got] == sorted(int(f.source.ref) for f in got)
+assert ex.shortfall(got) == {}
+print("OK  short of 6 crossword definitions -> one top-up asking only for those; ids renumbered in slide order")
+
+# Enough already -> no top-up; top-up failing -> first-pass facts kept
+asked.clear(); first += [D(1, t) for t in ["Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"]]
+asyncio.run(ex.extract_facts("l", deck)); assert len(asked) == 1
+first[:] = first[:2]
+async def top_up_breaks(prompt):
+    if "Second pass" in prompt: return "not json"
+    return json.dumps({"facts": [{k: None for k in ex._FIELDS} | r for r in first]})
+ex._call_model = top_up_breaks
+assert len(asyncio.run(ex.extract_facts("l", deck))) == 2
+print("OK  no top-up when there is enough; a failed top-up keeps the first pass")
 
 # 4. One batch broken, other fine -> keeps going; all broken -> RuntimeError
 calls = {"n": 0}
