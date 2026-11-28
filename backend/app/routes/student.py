@@ -3,13 +3,12 @@
 Students only ever see released games, converted to StudentGame so the answer key never leaves the server.
 """
 
-import json
-
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 import models as m
 from app import db
 from app.deps import student_user
+from app.games import marking
 
 router = APIRouter(dependencies=[Depends(student_user)])
 
@@ -50,9 +49,15 @@ def open_game(game_id: str, user: m.User = Depends(student_user)) -> Response:
 
 @router.get("/student/games/{game_id}/progress", response_model=list[m.ItemProgress])
 def progress(game_id: str, user: m.User = Depends(student_user)) -> list[m.ItemProgress]:
-    """PLACEHOLDER until B4 (#19): returns the sample progress for this game's items.
-    B4 builds it from this user's stored attempts."""
+    """This student's latest result for each item they have tried, rebuilt from their stored
+    attempts, so the page looks the same after a refresh (B4)."""
     game = released_game_or_404(game_id)
-    item_ids = {i.id for i in game.items}
-    sample = json.loads((db.SAMPLES / "progress.json").read_text(encoding="utf-8"))
-    return [m.ItemProgress.model_validate(p) for p in sample if p["item_id"] in item_ids]
+    latest = {a.item_id: a for a in db.get_attempts(game_id, user.id)}  # oldest first, so last wins
+    out = []
+    for item in game.items:
+        attempt, key = latest.get(item.id), game.key.get(item.id)
+        if attempt is None or key is None:
+            continue
+        result = marking.result(item, key, marking.source_of(key), attempt.try_number, attempt.correct)
+        out.append(m.ItemProgress(item_id=item.id, last_response=attempt.response, result=result))
+    return out

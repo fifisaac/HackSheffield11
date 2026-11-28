@@ -1,0 +1,11 @@
+{
+  "_help": "Demo logins, synced into the database every time the server starts. Edit, then restart. Accounts removed here are removed from the database. If DEMO_PASSWORD is set in .env, it replaces every password below. Keep ids u_lec and u_s1: the sample data refers to them.",
+  "accounts": [
+    {"id": "u_lec", "username": "lecturer", "password": "lecturer-demo", "role": "lecturer", "display_name": "Dr Helen Carter"},
+    {"id": "u_s1", "username": "student", "password": "student-demo", "role": "student", "display_name": "Priya Shah"},
+    {"id": "u_s2", "username": "student2", "password": "student-demo", "role": "student", "display_name": "Tom Okafor"},
+    {"id": "u_s3", "username": "student3", "password": "student-demo", "role": "student", "display_name": "Lucy Bennett"},
+    {"id": "u_s4", "username": "student4", "password": "student-demo", "role": "student", "display_name": "Daniel Wright"},
+    {"id": "u_s5", "username": "student5", "password": "student-demo", "role": "student", "display_name": "Aisha Rahman"}
+  ]
+}

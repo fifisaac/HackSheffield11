@@ -1,29 +1,31 @@
-"""Who is calling.
+"""Who is calling, from the session cookie (B6).
 
-B1 stand-in: every request acts as the seeded demo lecturer or demo student.
-B6 replaces these two functions with the session cookie check; routes do not change.
+Every router depends on lecturer_user or student_user, so every route checks the role.
 Routes take the user from here, never from the request body.
 """
 
-from fastapi import HTTPException
+from fastapi import Cookie, Depends, HTTPException
 
 import models as m
 from app import db
 
-DEMO_LECTURER = "u_lec"
-DEMO_STUDENT = "u_s1"
+COOKIE = "session"
 
 
-def _demo(user_id: str) -> m.User:
-    user = db.get_user(user_id)
+def current_user(session: str | None = Cookie(default=None)) -> m.User:
+    user = db.session_user(session) if session else None
     if user is None:
         raise HTTPException(401, "Not logged in")
     return user
 
 
-def lecturer_user() -> m.User:
-    return _demo(DEMO_LECTURER)
+def lecturer_user(user: m.User = Depends(current_user)) -> m.User:
+    if user.role != "lecturer":
+        raise HTTPException(403, "Lecturers only")
+    return user
 
 
-def student_user() -> m.User:
-    return _demo(DEMO_STUDENT)
+def student_user(user: m.User = Depends(current_user)) -> m.User:
+    if user.role != "student":
+        raise HTTPException(403, "Students only")
+    return user

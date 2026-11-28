@@ -3,12 +3,13 @@
 import asyncio
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 import models as m
-from app import db
+from app import db, pipeline
 from app.deps import lecturer_user
+from app.games import marking
 
 router = APIRouter(dependencies=[Depends(lecturer_user)])
 
@@ -23,7 +24,10 @@ def _lecture_or_404(lecture_id: str) -> m.Lecture:
 
 
 @router.post("/lectures", response_model=m.Lecture)
-async def upload_lecture(file: UploadFile = File(...), title: str = Form(...)) -> m.Lecture:
+async def upload_lecture(
+    background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(...)
+) -> m.Lecture:
+    """Returns straight away; the pipeline runs in the background and reports through /events."""
     pdf = await file.read()
     if not pdf.startswith(b"%PDF"):
         raise HTTPException(400, "Upload a PDF file")
@@ -31,11 +35,8 @@ async def upload_lecture(file: UploadFile = File(...), title: str = Form(...)) -
     if not title:
         raise HTTPException(400, "Give the lecture a title")
     lecture = db.create_lecture(title, pdf)
-    db.add_event(
-        m.Event(lecture_id=lecture.id, stage="uploaded", agent="system",
-                message="Slides uploaded", at=db.now())
-    )
-    # B2 starts the pipeline from here.
+    pipeline.log(lecture.id, "uploaded", "system", "Slides uploaded")
+    background.add_task(pipeline.run, lecture.id)
     return lecture
 
 
@@ -73,10 +74,17 @@ def get_slides(lecture_id: str) -> list[m.Slide]:
 
 @router.post("/lectures/{lecture_id}/audio", response_model=list[m.TranscriptSegment])
 async def upload_audio(lecture_id: str, file: UploadFile = File(...)) -> list[m.TranscriptSegment]:
-    """Placeholder: returns the stored transcript. B2 transcribes the audio and adds spoken facts."""
-    _lecture_or_404(lecture_id)
-    await file.read()
-    return db.get_transcript(lecture_id)
+    """Transcribes the recording, adds facts that were only spoken (pending), and returns the whole
+    transcript. The recording itself is not stored."""
+    lecture = _lecture_or_404(lecture_id)
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(400, "The audio file is empty")
+    try:
+        return await pipeline.add_audio(lecture_id, audio)
+    except pipeline.AgentFailed as e:
+        pipeline.log(lecture_id, lecture.stage, e.agent, f"Audio failed: {e}")
+        raise HTTPException(502, f"Audio failed: {e}") from None
 
 
 @router.get("/lectures/{lecture_id}/transcript", response_model=list[m.TranscriptSegment])
@@ -92,10 +100,16 @@ def get_facts(lecture_id: str) -> list[m.Fact]:
 
 
 @router.post("/lectures/{lecture_id}/build", response_model=list[m.Game])
-def build_games(lecture_id: str) -> list[m.Game]:
-    """Placeholder: returns the stored games. B3 builds them from approved facts."""
+async def build_games(lecture_id: str) -> list[m.Game]:
+    """The approval gate: 409 unless the lecture is awaiting approval (or ready, to rebuild)
+    and has at least one approved fact. Only approved facts reach the games."""
     _lecture_or_404(lecture_id)
-    return db.get_games(lecture_id)
+    try:
+        return await pipeline.build(lecture_id)
+    except pipeline.GateClosed as e:
+        raise HTTPException(409, str(e)) from None
+    except pipeline.AgentFailed as e:
+        raise HTTPException(502, f"Building failed: {e}") from None
 
 
 @router.get("/lectures/{lecture_id}/games", response_model=list[m.Game])
@@ -115,18 +129,23 @@ def dashboard(lecture_id: str) -> m.Dashboard:
         attempts = db.get_attempts(game.game_id)
         opened = db.openers(game.game_id) | {a.user_id for a in attempts}
         active |= opened
-        answered: dict[str, set[str]] = {}
+        tries: dict[tuple[str, str], list[m.Attempt]] = {}  # (user, item) -> attempts, oldest first
         for a in attempts:
-            answered.setdefault(a.user_id, set()).add(a.item_id)
+            tries.setdefault((a.user_id, a.item_id), []).append(a)
             if a.try_number == 1:
                 r = results.setdefault(a.fact_id, m.FactResult(fact_id=a.fact_id, attempts=0, correct=0))
                 r.attempts += 1
                 r.correct += a.correct
-        completed = sum(1 for items in answered.values() if len(items) >= len(game.items))
+        # Completed: every item finished, whether solved or revealed.
+        completed = sum(
+            1 for user in {a.user_id for a in attempts}
+            if all(marking.is_finished(item, tries.get((user, item.id), [])) for item in game.items)
+        )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
+    students = db.student_ids()  # accounts removed from demo_accounts.json no longer count
     return m.Dashboard(
-        students_total=db.count_students(),
-        students_active=len(active),
+        students_total=len(students),
+        students_active=len(active & students),
         games=games,
         facts=list(results.values()),
     )
