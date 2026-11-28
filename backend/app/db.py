@@ -9,7 +9,7 @@ Set DB_PATH to use another file (tests do this).
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -371,6 +371,25 @@ def _put_attempt(conn: sqlite3.Connection, attempt: m.Attempt) -> None:
 def add_attempt(attempt: m.Attempt) -> None:
     with connect() as conn:
         _put_attempt(conn, attempt)
+
+
+def add_try(
+    user_id: str, game_id: str, item_id: str,
+    build: Callable[[list[m.Attempt]], m.Attempt | None],
+) -> m.Attempt | None:
+    """Reads this user's earlier tries at one item and stores the next one in a single locked
+    transaction, so two quick submissions cannot both use the same try.
+    `build` gets the earlier tries (oldest first) and returns the attempt to store, or None to store nothing."""
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        rows = conn.execute(
+            "SELECT doc FROM attempts WHERE user_id = ? AND game_id = ? AND item_id = ? ORDER BY seq",
+            (user_id, game_id, item_id),
+        ).fetchall()
+        attempt = build([m.Attempt.model_validate_json(r["doc"]) for r in rows])
+        if attempt is not None:
+            _put_attempt(conn, attempt)
+    return attempt
 
 
 def get_attempts(game_id: str, user_id: str | None = None) -> list[m.Attempt]:

@@ -120,14 +120,95 @@ check(f"/api/games/{g0}", m.Game, "patch", json={"released": True})
 assert g0 in [g["game_id"] for g in check("/api/student/lectures/lec_demo/games", list[m.StudentGame], c=stu).json()]
 check(f"/api/student/games/{g0}/open", None, "post", 204, c=stu)
 check(f"/api/student/games/{g0}/open", None, "post", 204, c=stu)
-print("progress:", check(f"/api/student/games/{g0}/progress", list[m.ItemProgress], c=stu).json())
 item = games[0]["items"][0]["id"]
-print("answer:", check("/api/answers", m.AnswerOut, "post", json={"game_id": g0, "item_id": item, "response": "port"}, c=stu).json())
 check("/api/answers", None, "post", 404, json={"game_id": g0, "item_id": "nope", "response": "x"}, c=stu)
 check("/api/answers", None, "post", 422, json={"game_id": g0, "item_id": item, "response": "x", "user_id": "u_lec"}, c=stu)
+check("/api/answers", None, "post", 422, json={"game_id": g0, "item_id": item, "response": "x" * 201}, c=stu)
 
+# ---------- Marking, tries and progress (B4) ----------
+from app import db
+KEYS = {g["game_id"]: g for g in games}  # the lecturer's view includes the answer keys
+FACTS = {f["id"]: f for f in check(L + "/facts", list[m.Fact]).json()}
+
+def say(c, game_id, item_id, response, code=200):
+    r = c.post("/api/answers", json={"game_id": game_id, "item_id": item_id, "response": response}); ok(r, code)
+    return m.AnswerOut.model_validate(r.json()).model_dump() if code == 200 else None
+
+def progress_of(c, game_id):
+    return {p["item_id"]: p for p in check(f"/api/student/games/{game_id}/progress", list[m.ItemProgress], c=c).json()}
+
+s3, s4 = client("student3", "student-demo"), client("student4", "student-demo")
+cross = KEYS["g_cross"]
+
+# Crossword (typed, 3 tries): "not quite", then a hint, then the answer and source, then 409.
+x = cross["items"][1]; xkey = cross["key"][x["id"]]; word = xkey["response"]
+r1 = say(s3, "g_cross", x["id"], "wrong")
+assert r1 == {"correct": False, "tries_left": 2, "hint": None, "answer": None, "explanation": None, "source": None}, r1
+r2 = say(s3, "g_cross", x["id"], "wronger")
+assert r2["tries_left"] == 1 and r2["hint"] and r2["answer"] is None and r2["explanation"] is None and r2["source"] is None, r2
+assert r2["hint"].startswith(f"Starts with {word[0].upper()}. See slide "), r2["hint"]
+assert word.lower() not in r2["hint"].lower(), "hint gives the answer away"
+assert FACTS[xkey["fact_id"]]["source"]["quote"].lower() not in r2["hint"].lower(), "hint quotes the source"
+r3 = say(s3, "g_cross", x["id"], "still wrong")
+assert r3["tries_left"] == 0 and not r3["correct"] and r3["hint"] is None, r3
+assert r3["answer"] == word and r3["source"] == FACTS[xkey["fact_id"]]["source"], r3
+say(s3, "g_cross", x["id"], word, 409)  # finished, even with the right word
+# Right first time, ignoring case and outer spaces.
+y = cross["items"][2]; ykey = cross["key"][y["id"]]
+r = say(s3, "g_cross", y["id"], f"  {ykey['response'].lower()} ")
+assert r["correct"] and r["tries_left"] == 0 and r["answer"] == ykey["response"] and r["source"], r
+say(s3, "g_cross", y["id"], "anything", 409)
+# One miss, then right.
+z = cross["items"][3]; zkey = cross["key"][z["id"]]
+assert say(s3, "g_cross", z["id"], "nope")["tries_left"] == 2
+r = say(s3, "g_cross", z["id"], zkey["response"]); assert r["correct"] and r["tries_left"] == 0, r
+print("crossword marking ok")
+
+# Games with options (1 try): the answer and source straight away, then 409.
+for gid in ("g_odd", "g_seq", "g_tf"):
+    g = KEYS[gid]
+    it, k = g["items"][0], g["key"][g["items"][0]["id"]]
+    wrong = next(o["id"] for o in it["options"] if o["id"] != k["response"])
+    r = say(s3, gid, it["id"], wrong)
+    assert not r["correct"] and r["tries_left"] == 0 and r["hint"] is None, (gid, r)
+    assert r["answer"] == k["response"] and r["source"] == FACTS[k["fact_id"]]["source"], (gid, r)
+    say(s3, gid, it["id"], k["response"], 409)
+    it2, k2 = g["items"][1], g["key"][g["items"][1]["id"]]
+    r = say(s3, gid, it2["id"], k2["response"].upper())
+    assert r["correct"] and r["tries_left"] == 0 and r["answer"] == k2["response"], (gid, r)
+print("choice marking ok")
+
+# Progress: rebuilt from stored tries, the same after a refresh, and per student.
+p = progress_of(s3, "g_cross")
+assert set(p) == {x["id"], y["id"], z["id"]}, p
+assert p[x["id"]] == {"item_id": x["id"], "last_response": "still wrong", "result": r3}, p[x["id"]]
+assert p[y["id"]]["result"]["correct"] and p[z["id"]]["result"]["correct"]
+assert progress_of(client("student3", "student-demo"), "g_cross") == p, "a new login must see the same progress"
+mid = [say(s4, "g_cross", x["id"], w) for w in ("a", "b")]
+assert progress_of(s4, "g_cross") == {x["id"]: {"item_id": x["id"], "last_response": "b", "result": mid[1]}}, "hint must survive a refresh"
+assert progress_of(s4, "g_odd") == {}, "students must not see each other's progress"
+seeded = progress_of(stu, "g_cross")["x1"]  # the sample data has u_s1 solving x1
+assert seeded["result"]["correct"] and seeded["result"]["answer"] == "PORT", seeded
+say(stu, "g_cross", "x1", "port", 409)
+print("progress ok")
+
+# Every try is stored with its number; the user comes from the session.
+stored = db.get_attempts("g_cross", "u_s3")
+assert [(a.item_id, a.try_number, a.correct) for a in stored] == [
+    (x["id"], 1, False), (x["id"], 2, False), (x["id"], 3, False), (y["id"], 1, True), (z["id"], 1, False), (z["id"], 2, True)
+], stored
+assert [a.response for a in stored[:3]] == ["wrong", "wronger", "still wrong"]
+print("attempts stored ok")
+
+# Dashboard: first tries only, and "completed" means every item finished.
 dash = check(L + "/dashboard", m.Dashboard).json(); print("dashboard:", dash)
-assert dash["students_total"] == 5 and dash["students_active"] == 1, dash
+assert dash["students_total"] == 5 and dash["students_active"] == 3, dash  # u_s1, student3, student4
+res = {f["fact_id"]: f for f in dash["facts"]}
+assert res[xkey["fact_id"]] == {"fact_id": xkey["fact_id"], "attempts": 2, "correct": 0}, res  # student3 and 4 both missed first
+assert res[zkey["fact_id"]] == {"fact_id": zkey["fact_id"], "attempts": 1, "correct": 0}, res  # right on the 2nd try does not count
+assert res[ykey["fact_id"]] == {"fact_id": ykey["fact_id"], "attempts": 1, "correct": 1}, res
+done = {g["game_id"]: g["completed"] for g in dash["games"]}
+assert done == {"g_cross": 0, "g_odd": 1, "g_seq": 0, "g_tf": 0}, done  # g_odd has 2 items, both finished by student3
 
 # Upload
 check("/api/lectures", None, "post", 400, files={"file": ("x.pdf", b"not a pdf")}, data={"title": "T"})

@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 import models as m
 from app import db
 from app.deps import lecturer_user
+from app.games import marking
 
 router = APIRouter(dependencies=[Depends(lecturer_user)])
 
@@ -115,14 +116,18 @@ def dashboard(lecture_id: str) -> m.Dashboard:
         attempts = db.get_attempts(game.game_id)
         opened = db.openers(game.game_id) | {a.user_id for a in attempts}
         active |= opened
-        answered: dict[str, set[str]] = {}
+        tries: dict[tuple[str, str], list[m.Attempt]] = {}  # (user, item) -> attempts, oldest first
         for a in attempts:
-            answered.setdefault(a.user_id, set()).add(a.item_id)
+            tries.setdefault((a.user_id, a.item_id), []).append(a)
             if a.try_number == 1:
                 r = results.setdefault(a.fact_id, m.FactResult(fact_id=a.fact_id, attempts=0, correct=0))
                 r.attempts += 1
                 r.correct += a.correct
-        completed = sum(1 for items in answered.values() if len(items) >= len(game.items))
+        # Completed: every item finished, whether solved or revealed.
+        completed = sum(
+            1 for user in {a.user_id for a in attempts}
+            if all(marking.is_finished(item, tries.get((user, item.id), [])) for item in game.items)
+        )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
     students = db.student_ids()  # accounts removed from demo_accounts.json no longer count
     return m.Dashboard(
