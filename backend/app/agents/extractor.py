@@ -29,6 +29,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
 SLIDES_PER_CALL = 2  # small batches get far more facts per slide (Lecture 8: 18 facts at 8 slides a call)
 MAX_PARALLEL = 4
+BUDGET = 150  # seconds for all batches; the pipeline fails the step at 180 s
 TRIES = 2
 TIMEOUT = 120  # seconds per call
 
@@ -345,6 +346,24 @@ async def _extract_batch(slides: list[Slide], limit: asyncio.Semaphore) -> list[
     return None
 
 
+async def _run_within_budget(calls: list) -> list[list[_RawFact] | None]:
+    """Runs the batches, but stops waiting after BUDGET seconds so a slow or rate-limited model
+    gives fewer facts instead of failing the lecture (the pipeline allows 180 s). A batch that
+    has not finished counts as failed. No key or a refused key still raises straight away."""
+    tasks = [asyncio.ensure_future(c) for c in calls]
+    done, pending = await asyncio.wait(tasks, timeout=BUDGET)
+    for t in pending:
+        t.cancel()
+    if pending:
+        log.warning("extractor: %d of %d batches did not finish within %d s; keeping the rest",
+                    len(pending), len(tasks), BUDGET)
+    errors = {t: t.exception() for t in done}  # read every outcome, so none is reported as unhandled
+    refused = next((e for e in errors.values() if isinstance(e, RuntimeError)), None)
+    if refused:
+        raise refused
+    return [t.result() if t in done and errors[t] is None else None for t in tasks]
+
+
 async def extract_facts(lecture_id: str, slides: list[Slide]) -> list[Fact]:
     """Return pending, unreviewed facts. Ids are `<lecture_id>_f1`, `_f2`, ... in slide order.
 
@@ -356,9 +375,9 @@ async def extract_facts(lecture_id: str, slides: list[Slide]) -> list[Fact]:
 
     batches = [slides[i : i + SLIDES_PER_CALL] for i in range(0, len(slides), SLIDES_PER_CALL)]
     limit = asyncio.Semaphore(MAX_PARALLEL)
-    results = await asyncio.gather(*(_extract_batch(b, limit) for b in batches))
+    results = await _run_within_budget([_extract_batch(b, limit) for b in batches])
     if all(r is None for r in results):
-        raise RuntimeError("Fact extraction failed: every call to the model failed")
+        raise RuntimeError("Fact extraction failed: every call to the model failed or ran out of time")
 
     by_number = {s.number: s for s in slides}
     known = set(by_number)

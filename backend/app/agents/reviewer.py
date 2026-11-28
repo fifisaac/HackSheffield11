@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 FACTS_PER_CALL = 20  # a thorough deck gives 60+ facts; fewer, larger calls stay inside free-tier limits
 MAX_PARALLEL = 2
 BATCH_RETRY_WAIT = 15  # seconds before trying a failed batch once more
+BUDGET = 150  # seconds for all batches; the pipeline fails the step at 180 s, so stop and flag first
 
 SYSTEM = """You check study facts before a lecturer approves them for quiz games.
 
@@ -220,5 +221,14 @@ async def _model_review(facts: list[Fact], sources: dict) -> dict[str, Review]:
     limit = asyncio.Semaphore(MAX_PARALLEL)
     ordered = sorted(facts, key=lambda f: (f.source.kind, int(f.source.ref) if f.source.ref.isdigit() else 0, f.source.ref))
     batches = [ordered[i : i + FACTS_PER_CALL] for i in range(0, len(ordered), FACTS_PER_CALL)]
-    results = await asyncio.gather(*(_review_batch(b, sources, limit) for b in batches))
-    return {k: v for r in results for k, v in r.items()}
+    tasks = [asyncio.ensure_future(_review_batch(b, sources, limit)) for b in batches]
+    done, pending = await asyncio.wait(tasks, timeout=BUDGET)
+    for t in pending:  # their facts are flagged "not reviewed" for the lecturer
+        t.cancel()
+    if pending:
+        log.warning("reviewer: %d of %d batches did not finish within %d s", len(pending), len(tasks), BUDGET)
+    errors = {t: t.exception() for t in done}  # read every outcome, so none is reported as unhandled
+    no_key = next((e for e in errors.values() if isinstance(e, llm.NoKey)), None)
+    if no_key:
+        raise no_key
+    return {k: v for t in done if errors[t] is None for k, v in t.result().items()}

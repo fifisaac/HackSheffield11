@@ -93,6 +93,16 @@ llm.complete_json = junk
 assert all(f.review.verdict == "flag" for f in asyncio.run(rv.review_facts(facts[:2], slides, transcript)))
 print("OK  model down or junk -> flagged for the lecturer, code rejects still stand")
 
+# 5b. Past the time budget, unfinished batches are flagged instead of failing the lecture
+rv.BUDGET = 0.5
+async def slow(system, prompt, name, schema):
+    await asyncio.sleep(5); return "{}"
+llm.complete_json = slow
+t0 = __import__("time").time(); out = asyncio.run(rv.review_facts(facts[:3], slides, transcript))
+assert all(f.review.verdict == "flag" for f in out) and __import__("time").time() - t0 < 3
+rv.BUDGET = 150
+print("OK  slow model past the budget -> facts flagged, review returns in time")
+
 # 6. No key at all -> NoKey (a setup problem should be loud); nothing to ask the model -> no key needed
 import importlib; importlib.reload(llm); importlib.reload(rv); rv.BATCH_RETRY_WAIT = 0
 for k in ("GEMINI_API_KEY", "OPENROUTER_API_KEY"): os.environ.pop(k, None)

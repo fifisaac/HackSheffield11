@@ -155,4 +155,19 @@ os.environ.pop("GEMINI_API_KEY")
 try: asyncio.run(ex.extract_facts("l", slides)); print("FAIL")
 except RuntimeError as e: assert "GEMINI_API_KEY" in str(e)
 print("OK  no OpenRouter key -> Gemini with the same prompt and schema; busy models retried; no keys -> error")
+
+# 10. A slow model gives fewer facts instead of failing the lecture: batches past the budget are dropped
+importlib.reload(ex); ex.BUDGET = 0.5
+fast_slides = [Slide(number=i, text=f"slide {i}") for i in range(1, 5)]
+async def slow_second(prompt):
+    if 'number="3"' in prompt: await asyncio.sleep(5)  # the second batch (slides 3-4) never finishes in time
+    return json.dumps({"facts": [blank | {"type": "claim", "slide": 1, "quote": "slide 1", "statement": "s", "is_true": True, "explanation": "e"}]})
+ex._call_model = slow_second
+t0 = __import__("time").time(); got_slow = asyncio.run(ex.extract_facts("l", fast_slides))
+assert len(got_slow) == 1 and __import__("time").time() - t0 < 3, got_slow
+async def all_slow(prompt): await asyncio.sleep(5); return "{}"
+ex._call_model = all_slow
+try: asyncio.run(ex.extract_facts("l", fast_slides)); print("FAIL")
+except RuntimeError as e: assert "ran out of time" in str(e)
+print("OK  past the time budget: finished batches kept, nothing finished -> clear error")
 print("ALL PASSED")
