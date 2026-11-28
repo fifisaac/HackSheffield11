@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
 import { GameIcon } from "../games/icons";
+import { afterPaint, burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
+import { StreakBadge, useStreak } from "../games/streak";
 import { focusRing, quietButton } from "../games/ui";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
@@ -62,9 +64,12 @@ export default function StudentPanel() {
       listRef.current?.querySelector<HTMLElement>(`[data-game="${CSS.escape(lastOpened.current)}"]`)?.focus();
     }
   }, [open]);
-  // null while loading: games read progress when they first appear, so they wait for it.
-  const [progress, setProgress] = useState<ItemProgress[] | null>(null);
+  // Progress for every game, loaded once per game. A game reads its progress when it first
+  // appears, so an open game waits until its entry is here.
+  const [progressById, setProgressById] = useState<Record<string, ItemProgress[]>>({});
+  const loading = useRef(new Set<string>());
   const [error, setError] = useState<unknown>(null);
+  const { streak, record } = useStreak();
 
   useEffect(() => {
     getLectures().then((r) => setTitle(r.data.find((l) => l.id === lectureId)?.title ?? ""), () => undefined);
@@ -95,29 +100,70 @@ export default function StudentPanel() {
     });
   }
 
-  const opening = useRef<string | null>(null);
+  const loadProgress = useCallback(
+    (gameId: string) => {
+      if (loading.current.has(gameId)) return;
+      loading.current.add(gameId);
+      getProgress(gameId, sample)
+        .catch(() => [])
+        .then((loaded) => setProgressById((prev) => (gameId in prev ? prev : { ...prev, [gameId]: loaded })));
+    },
+    [sample],
+  );
 
-  async function play(game: StudentGame) {
-    opening.current = game.game_id;
-    setProgress(null);
+  // Load progress for each game once, so the list can show what is done.
+  useEffect(() => {
+    games?.forEach((g) => loadProgress(g.game_id));
+  }, [games, loadProgress]);
+
+  function play(game: StudentGame) {
     setOpen(game);
     openGame(game.game_id, sample);
-    const loaded = await getProgress(game.game_id, sample).catch(() => []);
-    if (opening.current === game.game_id) setProgress(loaded); // ignore if another game was opened meanwhile
+    loadProgress(game.game_id);
   }
 
   async function onAnswer(itemId: string, response: string) {
     if (!open) throw new Error("No game open");
-    const result = await answer({ game_id: open.game_id, item_id: itemId, response }, sample);
-    setProgress((prev) => [
-      ...(prev ?? []).filter((p) => p.item_id !== itemId),
-      { item_id: itemId, last_response: response, result },
-    ]);
+    const gameId = open.game_id;
+    const result = await answer({ game_id: gameId, item_id: itemId, response }, sample);
+    record(result);
+    setProgressById((prev) => ({
+      ...prev,
+      [gameId]: [...(prev[gameId] ?? []).filter((p) => p.item_id !== itemId), { item_id: itemId, last_response: response, result }],
+    }));
     return result;
   }
 
+  function finishedIn(game: StudentGame): number {
+    const ids = new Set(game.items.map((i) => i.id));
+    return (progressById[game.game_id] ?? []).filter((p) => ids.has(p.item_id) && isFinished(p)).length;
+  }
+
   const Game = open ? GAMES[open.type] : null;
-  const done = (progress ?? []).filter(isFinished).length;
+  const progress = open ? (progressById[open.game_id] ?? null) : null;
+  const done = open ? finishedIn(open) : 0;
+
+  // Every released game finished. Celebrate once, when it happens in this visit, not on every load.
+  const allLoaded = !!games && games.length > 0 && games.every((g) => g.game_id in progressById);
+  const allDone = allLoaded && games!.every((g) => finishedIn(g) === g.items.length);
+  const wasAllDone = useRef<boolean | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
+  const allDoneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!allLoaded) return;
+    if (wasAllDone.current === false && allDone) setCelebrate(true);
+    wasAllDone.current = allDone;
+  }, [allLoaded, allDone]);
+
+  useEffect(() => {
+    if (!celebrate || open || paused) return;
+    setCelebrate(false);
+    afterPaint(() => {
+      riseIn(allDoneRef.current);
+      burst(allDoneRef.current, 22);
+    });
+  }, [celebrate, open, paused]);
 
   return (
     <aside
@@ -169,6 +215,7 @@ export default function StudentPanel() {
                 <h2 ref={gameHeading} tabIndex={-1} className="min-w-0 flex-1 truncate text-right font-semibold text-slate-900 outline-none">
                   {open.title}
                 </h2>
+                <StreakBadge streak={streak} />
               </div>
               <ProgressBar done={done} total={open.items.length} label={`${open.title}: finished`} />
             </div>
@@ -183,6 +230,22 @@ export default function StudentPanel() {
             {error ? <LoadError error={error} /> : games === null && <p className="py-6 text-center text-slate-400">Loading…</p>}
             {games?.length === 0 && (
               <p className="py-6 text-center text-slate-500">No games yet. They appear here once your lecturer releases them.</p>
+            )}
+            {allDone && (
+              <div
+                ref={allDoneRef}
+                className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-indigo-50 px-3 py-3"
+              >
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-emerald-600 shadow-sm">
+                  <svg aria-hidden viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 3.5h8v4a4 4 0 0 1-8 0zM6 5H3.5a2.5 2.5 0 0 0 3 2.9M14 5h2.5a2.5 2.5 0 0 1-3 2.9M10 11.5v3M7 16.5h6" />
+                  </svg>
+                </span>
+                <p className="text-sm">
+                  <span className="block font-semibold text-slate-900">All {games!.length} games done.</span>
+                  <span className="text-slate-600">Great work. You can look back over any of them.</span>
+                </p>
+              </div>
             )}
             <ul ref={listRef} className="space-y-2">
               {games?.map((g) => (
@@ -202,6 +265,7 @@ export default function StudentPanel() {
                         {LABELS[g.type]} · {g.items.length} {COUNT_NOUN[g.type]}
                       </span>
                     </span>
+                    <RowStatus finished={finishedIn(g)} total={g.items.length} loaded={g.game_id in progressById} />
                     <svg
                       aria-hidden
                       viewBox="0 0 16 16"
@@ -220,5 +284,23 @@ export default function StudentPanel() {
         )}
       </div>
     </aside>
+  );
+}
+
+/** How far through a game the student is, beside it in the list. */
+function RowStatus({ finished, total, loaded }: { finished: number; total: number; loaded: boolean }) {
+  if (!loaded || finished === 0) return null;
+  if (finished >= total) {
+    return (
+      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+        ✓ Done
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 text-xs font-medium text-slate-500">
+      {finished}/{total}
+      <span className="sr-only"> done</span>
+    </span>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnswerOut, Item, Source } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
+import { afterPaint, burst, pop, riseIn, shake } from "../motion";
 import { ProgressBar, ScoreCard } from "../parts";
 import SourceNote from "../SourceNote";
 import { choiceClass, focusFirst, type ChoiceState } from "../ui";
@@ -23,8 +24,15 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
     setAnsweredId(null);
     const from = game.items.findIndex((i) => i.id === answeredId);
     const next = [...game.items.slice(from + 1), ...game.items.slice(0, from)].find((i) => !results.has(i.id));
-    if (next) focusFirst(listRef.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(next.id)}"]`) ?? null);
-    else summaryRef.current?.focus();
+    if (next) {
+      focusFirst(listRef.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(next.id)}"]`) ?? null);
+    } else {
+      summaryRef.current?.focus();
+      afterPaint(() => {
+        riseIn(summaryRef.current?.closest("[data-score]"));
+        burst(summaryRef.current);
+      });
+    }
   });
 
   if (game.items.length === 0) return <p className="text-sm text-slate-500">This game has no steps.</p>;
@@ -114,6 +122,7 @@ type StepProps = {
 function Step({ item, chosen, result, onAnswer }: StepProps) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const stepRef = useRef<HTMLLIElement>(null);
   const finished = result !== null;
   const answerText = item.options.find((o) => o.id === result?.answer)?.text;
 
@@ -122,7 +131,17 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
     setSending(optionId);
     setError(false);
     try {
-      await onAnswer(optionId);
+      const answered = await onAnswer(optionId);
+      afterPaint(() => {
+        const root = stepRef.current;
+        const picked = root?.querySelector(`[data-option="${CSS.escape(optionId)}"]`);
+        if (answered.correct) {
+          pop(picked);
+        } else {
+          shake(picked);
+          if (answered.answer) pop(root?.querySelector(`[data-option="${CSS.escape(answered.answer)}"]`), 180);
+        }
+      });
     } catch {
       setError(true);
     } finally {
@@ -137,7 +156,7 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
       : "border-rose-200 bg-rose-50/60";
 
   return (
-    <li data-step={item.id} tabIndex={-1} className={`rounded-lg border px-3 py-2.5 outline-none ${look}`}>
+    <li ref={stepRef} data-step={item.id} tabIndex={-1} className={`rounded-lg border px-3 py-2.5 outline-none ${look}`}>
       <p className="text-sm font-medium text-slate-900">{item.prompt}</p>
       <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Position for: ${item.prompt}`}>
         {item.options.map((option) => {
@@ -152,6 +171,7 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
             <button
               key={option.id}
               type="button"
+              data-option={option.id}
               onClick={() => choose(option.id)}
               disabled={finished || sending !== null}
               aria-pressed={chosen === option.id}

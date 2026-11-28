@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnswerOut, Item, ItemProgress, Option } from "../shared/contracts";
 import type { GameProps } from "../shared/game";
+import { afterPaint, burst, pop, riseIn, shake } from "./motion";
 import { ResultBox, ScoreCard } from "./parts";
 import SourceNote from "./SourceNote";
 import { choiceClass, focusFirst, primaryButton, quietButton, type ChoiceState } from "./ui";
@@ -47,8 +48,16 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
   const score = game.items.filter((i) => results.get(i.id)?.result.correct).length;
 
   function go(to: number) {
+    const finishing = to >= game.items.length;
     setIndex(to);
-    setFocusTarget(to >= game.items.length ? "summary" : "item");
+    setFocusTarget(finishing ? "summary" : "item");
+    if (finishing) {
+      afterPaint(() => {
+        const card = summaryRef.current?.closest("[data-score]");
+        riseIn(card);
+        burst(summaryRef.current);
+      });
+    }
   }
 
   if (!item) {
@@ -122,6 +131,7 @@ type QuestionProps = {
 function Question({ item, options, chosen, result, revealText, answerLabel, onAnswer }: QuestionProps) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null);
   const finished = result !== null;
   const answerText = options.find((o) => o.id === result?.answer)?.text;
 
@@ -130,7 +140,18 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
     setSending(optionId);
     setError(false);
     try {
-      await onAnswer(optionId);
+      const answered = await onAnswer(optionId);
+      afterPaint(() => {
+        const root = fieldsetRef.current;
+        const picked = root?.querySelector(`[data-option="${CSS.escape(optionId)}"]`);
+        if (answered.correct) {
+          pop(picked);
+        } else {
+          shake(picked);
+          if (answered.answer) pop(root?.querySelector(`[data-option="${CSS.escape(answered.answer)}"]`), 180);
+        }
+        riseIn(root?.querySelector("[data-result]"));
+      });
     } catch {
       setError(true);
     } finally {
@@ -139,7 +160,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
   }
 
   return (
-    <fieldset>
+    <fieldset ref={fieldsetRef}>
       <legend className="mb-3 text-base font-medium leading-snug text-slate-900">{item.prompt}</legend>
       <div className="grid grid-cols-2 gap-2">
         {options.map((option) => {
@@ -154,6 +175,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
             <button
               key={option.id}
               type="button"
+              data-option={option.id}
               onClick={() => choose(option.id)}
               disabled={finished || sending !== null}
               aria-pressed={chosen === option.id}
