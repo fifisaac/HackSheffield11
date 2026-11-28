@@ -3,7 +3,7 @@
 OpenRouter comes first (team decision, as in the extractor): OPENROUTER_API_KEY, and
 OPENROUTER_MODEL (default google/gemini-2.5-flash). If that key is not set, or OpenRouter
 fails, the call goes to Gemini's REST API with GEMINI_API_KEY, trying GEMINI_MODELS in order
-(default gemini-3.5-flash-lite, then gemini-3.5-flash). Both use httpx, so no new dependency.
+(default gemini-3.5-flash-lite, then gemini-3.5-flash, then gemini-3.1-flash-lite). Both use httpx, so no new dependency.
 
 Our instructions go in `system`; untrusted text only ever goes in `prompt`. No tools are given.
 """
@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash")
+DEFAULT_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite")  # each has its own free daily quota
 TIMEOUT = 60  # seconds per call
 WAITS = (4, 10)  # Gemini: seconds to wait before retrying a model after 429 or 503
 _transport: httpx.AsyncBaseTransport | None = None  # tests put a fake server here
@@ -87,6 +87,8 @@ async def _gemini(client: httpx.AsyncClient, model: str, system: str, prompt: st
     headers = {"x-goog-api-key": _key("GEMINI_API_KEY")}
     for attempt in range(len(WAITS) + 1):
         r = await client.post(GEMINI_URL.format(model=model), json=body, headers=headers)
+        if r.status_code == 429 and "PerDay" in r.text:
+            raise ValueError(f"daily quota used up for {model}")  # waiting will not help: next model
         if r.status_code in (429, 503) and attempt < len(WAITS):
             await asyncio.sleep(WAITS[attempt])
             continue
