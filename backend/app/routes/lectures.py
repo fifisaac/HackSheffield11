@@ -16,16 +16,19 @@ router = APIRouter(dependencies=[Depends(lecturer_user)])
 FINISHED: set[m.Stage] = {"ready", "failed"}
 
 
-def _lecture_or_404(lecture_id: str) -> m.Lecture:
+def _lecture_or_404(lecture_id: str, user: m.User) -> m.Lecture:
+    """The lecture if it exists and belongs to this lecturer. Someone else's lecture is a 404,
+    so its existence is not given away."""
     lecture = db.get_lecture(lecture_id)
-    if lecture is None:
+    if lecture is None or db.lecture_owner(lecture_id) != user.id:
         raise HTTPException(404, "Lecture not found")
     return lecture
 
 
 @router.post("/lectures", response_model=m.Lecture)
 async def upload_lecture(
-    background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(...)
+    background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(...),
+    user: m.User = Depends(lecturer_user),
 ) -> m.Lecture:
     """Returns straight away; the pipeline runs in the background and reports through /events."""
     pdf = await file.read()
@@ -34,28 +37,28 @@ async def upload_lecture(
     title = title.strip()
     if not title:
         raise HTTPException(400, "Give the lecture a title")
-    lecture = db.create_lecture(title, pdf)
+    lecture = db.create_lecture(title, pdf, user.id)
     pipeline.log(lecture.id, "uploaded", "system", "Slides uploaded")
     background.add_task(pipeline.run, lecture.id)
     return lecture
 
 
 @router.get("/lectures", response_model=list[m.Lecture])
-def list_lectures() -> list[m.Lecture]:
-    """Every lecture, newest first, at any stage."""
-    return db.list_lectures(newest_first=True)
+def list_lectures(user: m.User = Depends(lecturer_user)) -> list[m.Lecture]:
+    """This lecturer's lectures, newest first, at any stage."""
+    return db.list_lectures(newest_first=True, lecturer_id=user.id)
 
 
 @router.get("/lectures/{lecture_id}", response_model=m.Lecture)
-def get_lecture(lecture_id: str) -> m.Lecture:
-    return _lecture_or_404(lecture_id)
+def get_lecture(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Lecture:
+    return _lecture_or_404(lecture_id, user)
 
 
 @router.get("/lectures/{lecture_id}/events")
-async def lecture_events(lecture_id: str, request: Request) -> StreamingResponse:
+async def lecture_events(lecture_id: str, request: Request, user: m.User = Depends(lecturer_user)) -> StreamingResponse:
     """Server-sent events. Sends the log so far, then new events as they are added.
     Closes once the lecture is ready or failed and everything has been sent."""
-    _lecture_or_404(lecture_id)
+    _lecture_or_404(lecture_id, user)
 
     async def stream() -> AsyncIterator[str]:
         seq = 0
@@ -73,16 +76,16 @@ async def lecture_events(lecture_id: str, request: Request) -> StreamingResponse
 
 
 @router.get("/lectures/{lecture_id}/slides", response_model=list[m.Slide])
-def get_slides(lecture_id: str) -> list[m.Slide]:
-    _lecture_or_404(lecture_id)
+def get_slides(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.Slide]:
+    _lecture_or_404(lecture_id, user)
     return db.get_slides(lecture_id)
 
 
 @router.post("/lectures/{lecture_id}/audio", response_model=list[m.TranscriptSegment])
-async def upload_audio(lecture_id: str, file: UploadFile = File(...)) -> list[m.TranscriptSegment]:
+async def upload_audio(lecture_id: str, user: m.User = Depends(lecturer_user), file: UploadFile = File(...)) -> list[m.TranscriptSegment]:
     """Transcribes the recording, adds facts that were only spoken (pending), and returns the whole
     transcript. The recording itself is not stored."""
-    lecture = _lecture_or_404(lecture_id)
+    lecture = _lecture_or_404(lecture_id, user)
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "The audio file is empty")
@@ -94,22 +97,22 @@ async def upload_audio(lecture_id: str, file: UploadFile = File(...)) -> list[m.
 
 
 @router.get("/lectures/{lecture_id}/transcript", response_model=list[m.TranscriptSegment])
-def get_transcript(lecture_id: str) -> list[m.TranscriptSegment]:
-    _lecture_or_404(lecture_id)
+def get_transcript(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.TranscriptSegment]:
+    _lecture_or_404(lecture_id, user)
     return db.get_transcript(lecture_id)
 
 
 @router.get("/lectures/{lecture_id}/facts", response_model=list[m.Fact])
-def get_facts(lecture_id: str) -> list[m.Fact]:
-    _lecture_or_404(lecture_id)
+def get_facts(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.Fact]:
+    _lecture_or_404(lecture_id, user)
     return db.get_facts(lecture_id)
 
 
 @router.post("/lectures/{lecture_id}/build", response_model=list[m.Game])
-async def build_games(lecture_id: str) -> list[m.Game]:
+async def build_games(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.Game]:
     """The approval gate: 409 unless the lecture is awaiting approval (or ready, to rebuild)
     and has at least one approved fact. Only approved facts reach the games."""
-    _lecture_or_404(lecture_id)
+    _lecture_or_404(lecture_id, user)
     try:
         return await pipeline.build(lecture_id)
     except pipeline.GateClosed as e:
@@ -119,15 +122,15 @@ async def build_games(lecture_id: str) -> list[m.Game]:
 
 
 @router.get("/lectures/{lecture_id}/games", response_model=list[m.Game])
-def get_games(lecture_id: str) -> list[m.Game]:
-    _lecture_or_404(lecture_id)
+def get_games(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.Game]:
+    _lecture_or_404(lecture_id, user)
     return db.get_games(lecture_id)
 
 
 @router.get("/lectures/{lecture_id}/dashboard", response_model=m.Dashboard)
-def dashboard(lecture_id: str) -> m.Dashboard:
+def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashboard:
     """Class totals only. Fact results count first tries only."""
-    _lecture_or_404(lecture_id)
+    _lecture_or_404(lecture_id, user)
     active: set[str] = set()
     games: list[m.GameEngagement] = []
     results: dict[str, m.FactResult] = {}

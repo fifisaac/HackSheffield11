@@ -18,9 +18,9 @@ class FactPatch(m.Model):
 
 
 @router.patch("/facts/{fact_id}", response_model=m.Fact)
-def patch_fact(fact_id: str, patch: FactPatch) -> m.Fact:
+def patch_fact(fact_id: str, patch: FactPatch, user: m.User = Depends(lecturer_user)) -> m.Fact:
     fact = db.get_fact(fact_id)
-    if fact is None:
+    if fact is None or db.lecture_owner(fact.lecture_id) != user.id:  # only the lecture's own lecturer
         raise HTTPException(404, "Fact not found")
     doc = fact.model_dump()
     if patch.approval is not None:
