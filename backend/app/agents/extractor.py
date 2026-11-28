@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+import unicodedata
 from typing import Literal
 
 import httpx
@@ -26,7 +27,7 @@ log = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
-SLIDES_PER_CALL = 8  # small batches find more facts than one call over a whole deck
+SLIDES_PER_CALL = 2  # small batches get far more facts per slide (Lecture 8: 18 facts at 8 slides a call)
 MAX_PARALLEL = 4
 TRIES = 2
 TIMEOUT = 120  # seconds per call
@@ -61,6 +62,23 @@ Fact types, and what makes each one work in its game:
 - claim (true or false): `statement`, `is_true` and `explanation`. Make about half the
   claims false by changing one key detail of what the slide says so that it becomes
   wrong. The explanation says what the slide actually says.
+
+Coverage: be thorough. Students play these games through the whole lecture, so every
+teachable statement on a slide should become a fact. Work through each slide line by line:
+- every term the slide names and explains becomes a definition. That includes headings
+  explained underneath ("Concurrency (Logical Structure): the ability of ..."), bullets of
+  the form "Name: explanation", and named kinds or variants ("Binary Semaphore",
+  "Counting Semaphore");
+- every statement of fact (each bullet, each row of a table, each takeaway, each pro and
+  con) becomes a claim. Write claims about different details, true and false mixed;
+- things the slide sorts into named groups (which languages use which model, what is
+  shared and what is private, the examples in each column of a table) become a category,
+  but only when at least one group has 3 or more members. A comparison with one item on
+  each side ("Named Channels" vs "Named Actors") becomes claims instead;
+- every sequence of steps or stages becomes a process.
+A content slide usually gives 4 to 8 facts, and a slide with a table or many bullets gives
+more. A title, agenda or administrative slide gives none. Every fact still needs its own
+exact quote, so keep quotes short: usually one line or one bullet.
 
 Rules for every fact:
 - `slide` is the slide number. `quote` is text copied exactly, character for character,
@@ -157,7 +175,7 @@ def _prompt(slides: list[Slide]) -> str:
     for s in slides:
         text = s.text.replace("</slide>", "</ slide>")  # the tag cannot be closed from inside
         blocks.append(f'<slide number="{s.number}">\n{text}\n</slide>')
-    return "Extract facts from these slides.\n\n" + "\n\n".join(blocks)
+    return "Extract every teachable fact from these slides, line by line.\n\n" + "\n\n".join(blocks)
 
 
 # ---------- Gemini fallback, used only while OPENROUTER_API_KEY is not set ----------
@@ -271,7 +289,7 @@ def _fold(text: str) -> tuple[str, list[int]]:
     for i, ch in enumerate(text):
         if ch.isspace() or ch in _SKIP:
             continue
-        for c in _FOLD.get(ch, ch).lower():
+        for c in _FOLD.get(ch, unicodedata.normalize("NFKC", ch)).lower():  # NFKC: maths letters like 𝑅 become R
             if not c.isspace():
                 out.append(c)
                 where.append(i)

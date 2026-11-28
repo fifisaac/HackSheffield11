@@ -11,6 +11,7 @@ Our instructions go in `system`; untrusted text only ever goes in `prompt`. No t
 import asyncio
 import logging
 import os
+import re
 
 import httpx
 
@@ -20,7 +21,8 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash")
 TIMEOUT = 60  # seconds per call
-WAITS = (4, 10)  # Gemini: seconds to wait before retrying a model after 429 or 503
+WAITS = (4, 10, 20)  # Gemini: seconds to wait before retrying a model after 429 or 503
+MAX_WAIT = 20  # never wait longer than this for one retry, so both models fit the pipeline's 180 s
 _transport: httpx.AsyncBaseTransport | None = None  # tests put a fake server here
 
 
@@ -88,10 +90,19 @@ async def _gemini(client: httpx.AsyncClient, model: str, system: str, prompt: st
     for attempt in range(len(WAITS) + 1):
         r = await client.post(GEMINI_URL.format(model=model), json=body, headers=headers)
         if r.status_code in (429, 503) and attempt < len(WAITS):
-            await asyncio.sleep(WAITS[attempt])
+            await asyncio.sleep(_wait_for(r.text, WAITS[attempt]))
             continue
         if r.status_code >= 400:
             raise ValueError(f"error {r.status_code}: {r.text[:200]}")
         parts = r.json()["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
     raise ValueError("still busy after retries")
+
+
+_RETRY_DELAY = re.compile(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"')
+
+
+def _wait_for(body: str, fallback: float) -> float:
+    """Gemini's 429 says how long to wait ("retryDelay": "17s"); use that, capped, or the fallback."""
+    m = _RETRY_DELAY.search(body)
+    return min(float(m.group(1)) + 1, MAX_WAIT) if m and fallback > 0 else fallback

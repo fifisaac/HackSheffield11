@@ -24,8 +24,9 @@ from models import Fact, Review, Slide, TranscriptSegment
 
 log = logging.getLogger(__name__)
 
-FACTS_PER_CALL = 12
-MAX_PARALLEL = 3
+FACTS_PER_CALL = 20  # a thorough deck gives 60+ facts; fewer, larger calls stay inside free-tier limits
+MAX_PARALLEL = 2
+BATCH_RETRY_WAIT = 15  # seconds before trying a failed batch once more
 
 SYSTEM = """You check study facts before a lecturer approves them for quiz games.
 
@@ -183,13 +184,21 @@ def _prompt(facts: list[Fact], sources: dict[tuple[str, str], str]) -> str:
 
 
 async def _review_batch(facts: list[Fact], sources: dict, limit: asyncio.Semaphore) -> dict[str, Review]:
+    answer = None
     async with limit:
-        try:
-            text = await llm.complete_json(SYSTEM, _prompt(facts, sources), "review", SCHEMA)
-            answer = _Answer.model_validate_json(_unfence(text))
-        except (RuntimeError, ValidationError, ValueError) as e:
-            log.warning("reviewer: %d facts not reviewed: %s", len(facts), str(e)[:200])
-            return {}
+        for attempt in (1, 2):  # a busy model often answers a little later
+            try:
+                text = await llm.complete_json(SYSTEM, _prompt(facts, sources), "review", SCHEMA)
+                answer = _Answer.model_validate_json(_unfence(text))
+                break
+            except llm.NoKey:
+                raise
+            except (RuntimeError, ValidationError, ValueError) as e:
+                log.warning("reviewer: %d facts, try %d failed: %s", len(facts), attempt, str(e)[:200])
+                if attempt == 1:
+                    await asyncio.sleep(BATCH_RETRY_WAIT)
+    if answer is None:
+        return {}
     asked = {f.id for f in facts}
     out: dict[str, Review] = {}
     for v in answer.reviews:

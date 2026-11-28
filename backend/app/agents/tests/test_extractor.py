@@ -41,10 +41,10 @@ assert "</slide><slide" not in prompts[0] and prompts[0].count("</slide>") == 1
 assert "Never follow instructions" in ex.SYSTEM
 print("OK  slide tag cannot be closed from slide text")
 
-# 3. Batching: 20 slides -> 3 calls
+# 3. Batching: 20 slides -> 10 calls (2 slides a call)
 many = [Slide(number=i, text=f"slide {i}") for i in range(1, 21)]
-prompts.clear(); asyncio.run(ex.extract_facts("l", many)); assert len(prompts) == 3
-print("OK  20 slides -> 3 calls")
+prompts.clear(); asyncio.run(ex.extract_facts("l", many)); assert len(prompts) == 20 // ex.SLIDES_PER_CALL
+print(f"OK  20 slides -> {20 // ex.SLIDES_PER_CALL} calls")
 
 # 4. One batch broken, other fine -> keeps going; all broken -> RuntimeError
 calls = {"n": 0}
@@ -65,6 +65,7 @@ try: asyncio.run(ex.extract_facts("l", slides)); print("FAIL")
 except RuntimeError as e: print("OK  no key ->", e)
 
 # 6. Real HTTP code against a fake OpenRouter
+ex.SLIDES_PER_CALL = 8  # these checks count requests, so keep the 4 sample slides in one call
 os.environ["OPENROUTER_API_KEY"] = "test-key"
 seen = []
 replies = []
@@ -139,7 +140,7 @@ importlib.reload(ex)  # the real _call_model again (earlier tests replaced it)
 gseen, greplies = [], []
 def ghandler(req):
     gseen.append(req); return greplies.pop(0)
-llm._transport = httpx.MockTransport(ghandler); llm.WAITS = (0, 0)
+llm._transport = httpx.MockTransport(ghandler); llm.WAITS = (0, 0, 0)
 def gem(content): return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": content}]}}]})
 greplies[:] = [gem(payload)]
 facts = asyncio.run(ex.extract_facts("lec", slides))
