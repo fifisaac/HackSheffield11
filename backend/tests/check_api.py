@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 19, swept
+assert swept == 20, swept
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -275,6 +275,11 @@ assert db.get_fact("f1").lecture_id == "lec_demo", "a new lecture must not overw
 verdict = {f["source"]["quote"]: f["review"]["verdict"] for f in nf}
 assert verdict == {"A port is a number": "pass", "UDP  does not\nguarantee delivery.": "pass", "Not on any slide": "reject"}, verdict
 assert lid not in [l["id"] for l in check("/api/student/lectures", list[m.Lecture], c=stu).json()]
+# Lecturers can list every lecture, newest first, at any stage; students cannot.
+listed = check("/api/lectures", list[m.Lecture]).json()
+assert listed[0]["id"] == lid and listed[-1]["id"] == "lec_demo", [l["id"] for l in listed]
+assert {"awaiting_approval", "ready"} <= {l["stage"] for l in listed}, listed
+check("/api/lectures", None, "get", 403, c=stu)
 print("pipeline ok")
 
 # The approval gate.
@@ -316,10 +321,11 @@ use(review_facts=slow)
 bad, BL = upload("Slow")
 assert stage(BL) == "failed" and log_of(bad)[-1] == ("failed", "reviewer", "Failed: timed out after 0.2 s"), log_of(bad)
 pipeline.AGENT_TIMEOUT = 180.0
-pipeline.get_agents = real_get_agents  # Person A's agents, still stubs on main
+pipeline.get_agents = real_get_agents  # Person A's real agents
 os.environ.pop("SAMPLE_AGENTS", None)
-bad, BL = upload("Stubs")
-assert stage(BL) == "failed" and log_of(bad)[-1][1:] == ("parser", "Failed: not built yet (A1)"), log_of(bad)
+bad, BL = upload("Unreadable")  # the test bytes start with %PDF but are not a real PDF
+last = log_of(bad)[-1]
+assert stage(BL) == "failed" and last[:2] == ("failed", "parser") and last[2].startswith("Failed: ValueError: Could not read PDF"), log_of(bad)
 print("pipeline failures ok")
 
 # Audio: unique segment ids, spoken facts pending and reviewed; a failure does not fail the lecture.
