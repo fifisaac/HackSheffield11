@@ -19,6 +19,18 @@ export default function UploadPage() {
   const [connection, setConnection] = useState<"open" | "retrying" | "lost">("open");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  function pick(chosen: File | null) {
+    if (!chosen) return;
+    if (!chosen.name.toLowerCase().endsWith(".pdf")) {
+      setFile(null);
+      setError("That is not a PDF. Export your slides as a PDF first.");
+      return;
+    }
+    setError("");
+    setFile(chosen);
+  }
 
   const lectureId = lecture?.id;
   useEffect(() => {
@@ -52,18 +64,37 @@ export default function UploadPage() {
           <p className="text-sm text-gray-600">Sample mode: your file stays in this browser and the progress is made up.</p>
         )}
         <label className="block">
-          Lecture title
+          Step 1: lecture title
           <input className="mt-1 block w-full rounded border border-gray-400 px-3 py-2" value={title}
             onChange={(e) => setTitle(e.target.value)} pattern=".*\S.*" required />
         </label>
-        <label className="block">
-          Slides (PDF with selectable text)
-          <input className="mt-1 block w-full" type="file" accept="application/pdf,.pdf"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
-        </label>
+        <div>
+          <span className="block">Step 2: choose your slides</span>
+          <label
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0] ?? null); }}
+            className={`mt-1 flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed px-4 py-8 text-center
+              focus-within:outline focus-within:outline-2 focus-within:outline-gray-900
+              ${dragging ? "border-gray-900 bg-gray-100" : file ? "border-green-700 bg-green-50" : "border-gray-400 hover:bg-gray-50"}`}>
+            <input className="sr-only" type="file" accept=".pdf" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+            {file ? (
+              <>
+                <span className="font-semibold">Selected: {file.name}</span>
+                <span className="text-sm text-gray-600">Click to choose a different file</span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold">Click to choose a PDF, or drag it here</span>
+                <span className="text-sm text-gray-600">PDF with selectable text. Export PowerPoint slides as PDF first.</span>
+              </>
+            )}
+          </label>
+        </div>
         {error && <p role="alert" className="text-red-700">{error}</p>}
-        <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-50" disabled={busy}>
-          {busy ? "Uploading..." : "Upload slides"}
+        <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={busy || !file}>
+          {busy ? "Uploading..." : file ? "Step 3: upload slides" : "Choose a PDF first"}
         </button>
       </form>
     );
