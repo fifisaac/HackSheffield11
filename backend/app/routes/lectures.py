@@ -1,5 +1,132 @@
 """/lectures, including events, slides, audio, transcript, facts, build, games, dashboard (B1, B2). See contracts/CONTRACTS.md."""
 
-from fastapi import APIRouter
+import asyncio
+from collections.abc import AsyncIterator
 
-router = APIRouter()
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
+
+import models as m
+from app import db
+from app.deps import lecturer_user
+
+router = APIRouter(dependencies=[Depends(lecturer_user)])
+
+FINISHED: set[m.Stage] = {"ready", "failed"}
+
+
+def _lecture_or_404(lecture_id: str) -> m.Lecture:
+    lecture = db.get_lecture(lecture_id)
+    if lecture is None:
+        raise HTTPException(404, "Lecture not found")
+    return lecture
+
+
+@router.post("/lectures", response_model=m.Lecture)
+async def upload_lecture(file: UploadFile = File(...), title: str = Form(...)) -> m.Lecture:
+    pdf = await file.read()
+    if not pdf.startswith(b"%PDF"):
+        raise HTTPException(400, "Upload a PDF file")
+    title = title.strip()
+    if not title:
+        raise HTTPException(400, "Give the lecture a title")
+    lecture = db.create_lecture(title, pdf)
+    db.add_event(
+        m.Event(lecture_id=lecture.id, stage="uploaded", agent="system",
+                message="Slides uploaded", at=db.now())
+    )
+    # B2 starts the pipeline from here.
+    return lecture
+
+
+@router.get("/lectures/{lecture_id}", response_model=m.Lecture)
+def get_lecture(lecture_id: str) -> m.Lecture:
+    return _lecture_or_404(lecture_id)
+
+
+@router.get("/lectures/{lecture_id}/events")
+async def lecture_events(lecture_id: str, request: Request) -> StreamingResponse:
+    """Server-sent events. Sends the log so far, then new events as they are added.
+    Closes once the lecture is ready or failed and everything has been sent."""
+    _lecture_or_404(lecture_id)
+
+    async def stream() -> AsyncIterator[str]:
+        seq = 0
+        while not await request.is_disconnected():
+            for seq, event in db.get_events(lecture_id, after=seq):
+                yield f"data: {event.model_dump_json()}\n\n"
+            lecture = db.get_lecture(lecture_id)
+            if lecture is None or lecture.stage in FINISHED:
+                return
+            await asyncio.sleep(1)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
+
+
+@router.get("/lectures/{lecture_id}/slides", response_model=list[m.Slide])
+def get_slides(lecture_id: str) -> list[m.Slide]:
+    _lecture_or_404(lecture_id)
+    return db.get_slides(lecture_id)
+
+
+@router.post("/lectures/{lecture_id}/audio", response_model=list[m.TranscriptSegment])
+async def upload_audio(lecture_id: str, file: UploadFile = File(...)) -> list[m.TranscriptSegment]:
+    """Placeholder: returns the stored transcript. B2 transcribes the audio and adds spoken facts."""
+    _lecture_or_404(lecture_id)
+    await file.read()
+    return db.get_transcript(lecture_id)
+
+
+@router.get("/lectures/{lecture_id}/transcript", response_model=list[m.TranscriptSegment])
+def get_transcript(lecture_id: str) -> list[m.TranscriptSegment]:
+    _lecture_or_404(lecture_id)
+    return db.get_transcript(lecture_id)
+
+
+@router.get("/lectures/{lecture_id}/facts", response_model=list[m.Fact])
+def get_facts(lecture_id: str) -> list[m.Fact]:
+    _lecture_or_404(lecture_id)
+    return db.get_facts(lecture_id)
+
+
+@router.post("/lectures/{lecture_id}/build", response_model=list[m.Game])
+def build_games(lecture_id: str) -> list[m.Game]:
+    """Placeholder: returns the stored games. B3 builds them from approved facts."""
+    _lecture_or_404(lecture_id)
+    return db.get_games(lecture_id)
+
+
+@router.get("/lectures/{lecture_id}/games", response_model=list[m.Game])
+def get_games(lecture_id: str) -> list[m.Game]:
+    _lecture_or_404(lecture_id)
+    return db.get_games(lecture_id)
+
+
+@router.get("/lectures/{lecture_id}/dashboard", response_model=m.Dashboard)
+def dashboard(lecture_id: str) -> m.Dashboard:
+    """Class totals only. Fact results count first tries only."""
+    _lecture_or_404(lecture_id)
+    active: set[str] = set()
+    games: list[m.GameEngagement] = []
+    results: dict[str, m.FactResult] = {}
+    for game in db.get_games(lecture_id):
+        attempts = db.get_attempts(game.game_id)
+        opened = db.openers(game.game_id) | {a.user_id for a in attempts}
+        active |= opened
+        answered: dict[str, set[str]] = {}
+        for a in attempts:
+            answered.setdefault(a.user_id, set()).add(a.item_id)
+            if a.try_number == 1:
+                r = results.setdefault(a.fact_id, m.FactResult(fact_id=a.fact_id, attempts=0, correct=0))
+                r.attempts += 1
+                r.correct += a.correct
+        completed = sum(1 for items in answered.values() if len(items) >= len(game.items))
+        games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
+    return m.Dashboard(
+        students_total=db.count_students(),
+        students_active=len(active),
+        games=games,
+        facts=list(results.values()),
+    )
