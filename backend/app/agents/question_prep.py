@@ -319,3 +319,34 @@ async def prepare_questions(lecture_id: str, facts: list[Fact]) -> list[CheckInQ
     slide order, each with feedback. Spoken points get their questions from A8 in class."""
     qs = build_questions(lecture_id, facts)
     return await review_questions(qs, facts) if qs else []
+
+
+# ---------- A8: a question for a point only said aloud ----------
+
+async def prepare_spoken_question(
+    lecture_id: str, segment, slide: int, facts: list[Fact]
+) -> tuple[Fact, CheckInQuestion] | None:
+    """During the lecture, in the background. For one finished sentence that is on topic but
+    covers no known fact, find the point it makes and prepare a question about it, with the
+    same builder, feedback and checks as the question bank. Returns the new pending speech
+    fact and its question, or None.
+
+    Uses the strict spoken_facts (A5), so admin, jokes and filler never reach the model and the
+    quote must be found in the sentence. The question is source "speech" and always borderline:
+    it can only be suggested to the lecturer, never sent as an auto poll or by Ask now.
+    Store both: the question's fact_id points at the returned fact.
+    """
+    from app.agents.speech import spoken_facts
+
+    found = await spoken_facts(lecture_id, [segment], facts)
+    if not found:
+        return None
+    fact = found[0].model_copy(update={"id": f"{lecture_id}_sp_{segment.id}"})
+    b = _Builder(lecture_id, slide=slide, source="speech")
+    others = [f for f in usable_facts(facts)]
+    made = _for_fact(b, fact, others)
+    if not made:
+        return None
+    q = b.finish(made[0], f"{lecture_id}_sq_{segment.id}")
+    q = (await review_questions([q], facts + [fact]))[0]
+    return fact, q
