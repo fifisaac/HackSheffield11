@@ -17,6 +17,7 @@ export default function TrueFalse(props: GameProps) {
       fallbackOptions={FALLBACK}
       revealText={(answer) => `it is ${answer.toLowerCase()}.`}
       answerLabel="right answer"
+      noun="Statements"
     />
   );
 }

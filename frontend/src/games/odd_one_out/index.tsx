@@ -9,6 +9,7 @@ export default function OddOneOut(props: GameProps) {
       empty="This game has no items."
       revealText={(answer) => `the odd one out is ${answer}.`}
       answerLabel="the odd one out"
+      noun="Questions"
     />
   );
 }

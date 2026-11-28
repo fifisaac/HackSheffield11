@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnswerOut, Item, Source } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
+import { ProgressBar, ScoreCard } from "../parts";
 import SourceNote from "../SourceNote";
 import { choiceClass, focusFirst, type ChoiceState } from "../ui";
 
@@ -26,7 +27,7 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
     else summaryRef.current?.focus();
   });
 
-  if (game.items.length === 0) return <p className="text-slate-500">This game has no steps.</p>;
+  if (game.items.length === 0) return <p className="text-sm text-slate-500">This game has no steps.</p>;
 
   const score = finished.filter((i) => results.get(i.id)!.result.correct).length;
 
@@ -46,7 +47,10 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-slate-500">Put the steps in order: pick where each one goes.</p>
+      <div className="space-y-1.5">
+        <p className="text-sm text-slate-600">Put the steps in order: pick where each one goes.</p>
+        <ProgressBar done={finished.length} total={game.items.length} label="Steps placed" />
+      </div>
       <ol ref={listRef} className="space-y-2">
         {game.items.map((item) => (
           <Step
@@ -68,16 +72,27 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
       ))}
 
       {allDone && (
-        <div className="rounded border border-slate-200 p-2">
-          <p ref={summaryRef} tabIndex={-1} className="font-medium text-slate-900 outline-none">
-            You placed {score} of {game.items.length} correctly. The right order:
-          </p>
-          <ol className="mt-1 list-decimal pl-5">
-            {order.map((item) => (
-              <li key={item.id}>{item.prompt}</li>
-            ))}
-          </ol>
-        </div>
+        <ScoreCard
+          score={score}
+          total={game.items.length}
+          noun="Steps"
+          headingRef={summaryRef}
+          detail={
+            <>
+              <p className="mb-1.5 font-medium text-slate-900">The right order</p>
+              <ol className="space-y-1">
+                {order.map((item, i) => (
+                  <li key={item.id} className="flex items-start gap-2 text-slate-700">
+                    <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
+                      {i + 1}
+                    </span>
+                    {item.prompt}
+                  </li>
+                ))}
+              </ol>
+            </>
+          }
+        />
       )}
     </div>
   );
@@ -115,12 +130,16 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
     }
   }
 
-  const border = !finished ? "border-slate-200" : result.correct ? "border-emerald-600" : "border-rose-500";
+  const look = !finished
+    ? "border-slate-200 bg-white shadow-sm"
+    : result.correct
+      ? "border-emerald-200 bg-emerald-50/60"
+      : "border-rose-200 bg-rose-50/60";
 
   return (
-    <li data-step={item.id} tabIndex={-1} className={`rounded border p-2 outline-none ${border}`}>
-      <p className="text-slate-900">{item.prompt}</p>
-      <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Position for: ${item.prompt}`}>
+    <li data-step={item.id} tabIndex={-1} className={`rounded-lg border px-3 py-2.5 outline-none ${look}`}>
+      <p className="text-sm font-medium text-slate-900">{item.prompt}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Position for: ${item.prompt}`}>
         {item.options.map((option) => {
           const state: ChoiceState = !finished
             ? "open"
@@ -147,13 +166,13 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
           );
         })}
       </div>
-      {error && <p className="mt-1 text-xs text-rose-700">That answer did not send. Try again.</p>}
-      <p className="text-xs" role="status">
+      {error && <p className="mt-1.5 text-xs text-rose-700">That answer did not send. Try again.</p>}
+      <p className="text-xs font-medium" role="status">
         {finished &&
           (result.correct ? (
-            <span className="mt-1 inline-block text-emerald-700">✓ Right.</span>
+            <span className="mt-1.5 inline-block text-emerald-700">✓ Right.</span>
           ) : (
-            <span className="mt-1 inline-block text-rose-700">✗ Not this time{answerText ? `: this is ${answerText}.` : "."}</span>
+            <span className="mt-1.5 inline-block text-rose-700">✗ Not this time{answerText ? `: this is ${answerText}.` : "."}</span>
           ))}
         {finished && result.explanation && <span className="text-slate-600"> {result.explanation}</span>}
       </p>
