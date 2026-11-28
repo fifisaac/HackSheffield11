@@ -25,6 +25,14 @@ SHAPES = {
     "attempts": list[m.Attempt],
     "dashboard": m.Dashboard,
     "events": list[m.Event],
+    "questions": list[m.CheckInQuestion],
+    "coverage": list[m.Coverage],
+    "suggestions": list[m.PollSuggestion],
+    "polls": list[m.Poll],
+    "student_poll": m.StudentPoll,
+    "poll_answer_in": m.PollAnswerIn,
+    "poll_decisions": list[m.PollDecision],
+    "poll_results": list[m.PollResult],
 }
 
 data = {}
@@ -58,5 +66,35 @@ for g in data["games"]:
             for n, letter in enumerate(word):
                 cell = (slot["row"] + n * down, slot["col"] + n * (not down))
                 assert cells.setdefault(cell, letter) == letter, f"{gid}: letters clash at {cell}"
+
+# Live check-ins: questions come from approved facts on their own slide, with one valid answer.
+facts_by_id = {f["id"]: f for f in data["facts"]}
+questions = {q["id"]: q for q in data["questions"]}
+for q in data["questions"]:
+    qid, fact = q["id"], facts_by_id.get(q["fact_id"])
+    assert fact and fact["approval"] == "approved", f"{qid}: not an approved fact"
+    assert q["key"]["fact_id"] == q["fact_id"], f"{qid}: key names another fact"
+    assert q["key"]["response"] in {o["id"] for o in q["item"]["options"]}, f"{qid}: answer is not an option"
+    assert q["source"] == fact["source"]["kind"], f"{qid}: source differs from its fact"
+    if q["source"] == "slide":
+        assert str(q["slide"]) == fact["source"]["ref"], f"{qid}: wrong slide"
+    if q["kind"] == "true_false":
+        assert [o["id"] for o in q["item"]["options"]] == ["true", "false"], f"{qid}: true/false options"
+
+segments = {t["id"] for t in data["transcript"]}
+for c in data["coverage"]:
+    assert c["segment_id"] in segments, f"coverage: unknown segment {c['segment_id']}"
+    assert set(c["fact_ids"]) <= set(facts_by_id), "coverage: unknown fact"
+    assert c["on_topic"] or not c["fact_ids"], "coverage: off-topic talk cannot cover a fact"
+
+for s in data["suggestions"]:
+    assert {s["question_id"], *s["alternatives"]} <= set(questions), f"{s['id']}: unknown question"
+for p in data["polls"]:
+    assert p["question_id"] in questions, f"{p['id']}: unknown question"
+    if p["trigger"] == "ask_now":
+        assert questions[p["question_id"]]["source"] == "slide", f"{p['id']}: Ask now sent a speech question"
+sp = data["student_poll"]
+assert sp["poll_id"] in {p["id"] for p in data["polls"]}, "student_poll: unknown poll"
+assert "key" not in sp and "key" not in sp["item"], "student_poll: carries the answer"
 
 print("All samples are valid.")

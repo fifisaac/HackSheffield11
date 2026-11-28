@@ -253,6 +253,95 @@ class Event(Model):
 
     lecture_id: str
     stage: Stage
-    agent: Literal["parser", "extractor", "grounding", "reviewer", "router", "builder", "system"]
+    agent: Literal[
+        "parser", "extractor", "grounding", "reviewer", "router", "builder", "system",
+        "coverage", "question_prep", "timing",
+    ]
     message: str
     at: str  # ISO 8601, UTC
+
+
+# ---------- Live check-ins ----------
+# Questions are prepared before the lecture from approved facts. During the lecture the
+# transcript only marks which facts were covered, and the timing agent suggests when to ask.
+
+class CheckInQuestion(Model):
+    """Prepared before the lecture. Stored on the server; `key` never reaches students."""
+
+    id: str
+    lecture_id: str
+    fact_id: str
+    slide: int = Field(ge=1)
+    kind: Literal["multiple_choice", "true_false"]
+    item: Item  # prompt and options, safe to send to students
+    key: Answer  # the correct option id, the fact id and an explanation
+    source: Literal["slide", "speech"] = "slide"  # speech: can be suggested, never sent by Ask now
+    seconds: int = Field(default=20, ge=5)
+
+
+class Coverage(Model):
+    """One finished sentence of the live transcript, matched to the slide facts."""
+
+    lecture_id: str
+    segment_id: str
+    slide: int | None  # the slide the sentence is about, if any
+    fact_ids: list[str]  # facts this sentence covered
+    on_topic: bool  # false for admin, jokes, stories: never becomes a question
+
+
+Signal = Literal["slide_change", "slide_covered", "signpost", "pause"]
+
+
+class PollSuggestion(Model):
+    """The timing agent thinks now is a good moment. Shown on the lecturer's live page."""
+
+    id: str
+    lecture_id: str
+    question_id: str
+    topic: str  # the X in "Good moment for a check-in on X?"
+    signals: list[Signal]
+    alternatives: list[str]  # other ready question ids for what was just covered
+    at: str  # ISO 8601, UTC
+
+
+class Poll(Model):
+    """A question sent to the students."""
+
+    id: str
+    lecture_id: str
+    question_id: str
+    trigger: Literal["suggested", "picked", "ask_now"]
+    sent_at: str
+    closes_at: str
+
+
+class StudentPoll(Model):
+    """What the student's browser receives. No answer."""
+
+    poll_id: str
+    item: Item
+    closes_at: str
+
+
+class PollAnswerIn(Model):
+    response: str  # the option id
+
+
+class PollDecision(Model):
+    """Every lecturer action on a suggestion or Ask now, kept so the timing can be tuned."""
+
+    lecture_id: str
+    action: Literal["send", "skip", "pick_other", "ask_now"]
+    suggestion_id: str | None
+    question_id: str | None
+    signals: list[Signal]  # what the timing agent saw at that moment
+    seconds_since_last_poll: float | None
+    at: str
+
+
+class PollResult(Model):
+    """Lecturer view. Class totals only. Answers are stored as Attempts with game_id = poll id."""
+
+    poll_id: str
+    answered: int
+    correct: int

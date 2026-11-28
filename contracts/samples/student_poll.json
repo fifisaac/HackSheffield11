@@ -1,0 +1,19 @@
+{
+  "poll_id": "p1",
+  "item": {
+    "id": "q2",
+    "prompt": "UDP guarantees that data arrives.",
+    "options": [
+      {
+        "id": "true",
+        "text": "True"
+      },
+      {
+        "id": "false",
+        "text": "False"
+      }
+    ],
+    "grid": null
+  },
+  "closes_at": "2026-11-28T12:20:29Z"
+}

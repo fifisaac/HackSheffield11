@@ -1,0 +1,18 @@
+[
+  {
+    "id": "p1",
+    "lecture_id": "lec_demo",
+    "question_id": "q2",
+    "trigger": "suggested",
+    "sent_at": "2026-11-28T12:20:09Z",
+    "closes_at": "2026-11-28T12:20:29Z"
+  },
+  {
+    "id": "p2",
+    "lecture_id": "lec_demo",
+    "question_id": "q3",
+    "trigger": "ask_now",
+    "sent_at": "2026-11-28T12:22:40Z",
+    "closes_at": "2026-11-28T12:23:00Z"
+  }
+]
