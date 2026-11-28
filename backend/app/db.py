@@ -372,6 +372,15 @@ def save_games(games: list[m.Game]) -> None:
             _put_game(conn, g)
 
 
+def replace_unreleased_games(lecture_id: str, games: list[m.Game]) -> None:
+    """A rebuild: games never released are replaced by `games`. Released games stay,
+    because students may already have progress in them."""
+    with connect() as conn:
+        conn.execute("DELETE FROM games WHERE lecture_id = ? AND released = 0", (lecture_id,))
+        for g in games:
+            _put_game(conn, g)
+
+
 def get_game(game_id: str) -> m.Game | None:
     with connect() as conn:
         row = conn.execute("SELECT doc FROM games WHERE id = ?", (game_id,)).fetchone()

@@ -178,13 +178,13 @@ async def build(lecture_id: str) -> list[m.Game]:
         for g in games:
             if g.lecture_id != lecture_id or any(a.fact_id not in allowed for a in g.key.values()):
                 raise AgentFailed("builder", f"game {g.game_id} uses a fact that is not approved")
-        db.save_games(games)
+        db.replace_unreleased_games(lecture_id, games)
     except AgentFailed as e:
         advance(lecture_id, "awaiting_approval")  # nothing was saved; the lecturer can try again
         log(lecture_id, "awaiting_approval", e.agent, f"Building failed: {e}")
         raise
     advance(lecture_id, "ready")
-    log(lecture_id, "ready", "builder", f"{len(games)} games ready to preview ({secs:.1f} s)")
+    log(lecture_id, "ready", "builder", f"{len(games)} new games ready to preview ({secs:.1f} s)")
     return db.get_games(lecture_id)
 
 
