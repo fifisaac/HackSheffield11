@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { ItemProgress, StudentGame } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
 import SourceNote from "../SourceNote";
+import { afterPaint, burst, flip, pop, riseIn, shake } from "../motion";
 import { ResultBox, ScoreCard } from "../parts";
 import { focusRing, primaryButton } from "../ui";
 
@@ -96,6 +97,8 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const [error, setError] = useState(false);
 
   const inputs = useRef(new Map<string, HTMLInputElement>());
+  const rootRef = useRef<HTMLDivElement>(null);
+  const clueRef = useRef<HTMLDivElement>(null);
 
   const activeWord = layout.words.find((w) => w.itemId === active?.itemId) ?? null;
   const activeCell = activeWord && active ? activeWord.cells[active.index] : null;
@@ -191,7 +194,11 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       ArrowLeft: [0, -1],
       ArrowRight: [0, 1],
     };
-    if (moves[e.key]) {
+    if (fixed.has(cell) && /^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // A locked square (from a finished crossing word) cannot be typed in, so typing just moves on.
+      e.preventDefault();
+      step(cell, 1);
+    } else if (moves[e.key]) {
       e.preventDefault();
       move(cell, ...moves[e.key]);
     } else if (e.key === "Backspace") {
@@ -215,8 +222,27 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
     if (!activeWord || activeStatus !== "open" || !complete || sending) return;
     setSending(true);
     setError(false);
+    const word = activeWord;
     try {
-      await onAnswer(activeWord.itemId, activeLetters.join(""));
+      const answered = await onAnswer(word.itemId, activeLetters.join(""));
+      afterPaint(() => {
+        const cells = word.cells.map((c) => inputs.current.get(c));
+        if (answered.correct) {
+          cells.forEach((el, i) => pop(el, i * 45));
+          burst(clueRef.current, 12);
+        } else if (answered.answer !== null || answered.tries_left === 0) {
+          cells.forEach((el, i) => flip(el, i * 60));
+        } else {
+          cells.forEach((el) => shake(el));
+        }
+        riseIn(clueRef.current?.querySelector("[data-result]"));
+        // Last word done: the score card has just appeared.
+        const card = rootRef.current?.querySelector("[data-score]");
+        if (card) {
+          riseIn(card);
+          setTimeout(() => burst(card, 18), 250);
+        }
+      });
     } catch {
       setError(true);
     } finally {
@@ -231,7 +257,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const allDone = solved + revealed === layout.words.length;
 
   return (
-    <div className="space-y-3">
+    <div ref={rootRef} className="space-y-3">
       <div
         className="grid gap-[3px]"
         style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
@@ -315,7 +341,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       </div>
 
       {activeWord && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-live="polite">
+        <div ref={clueRef} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-live="polite">
           <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
             {activeWord.number} {activeWord.direction} · {activeWord.cells.length} letters
           </p>
