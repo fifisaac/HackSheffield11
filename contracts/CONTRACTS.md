@@ -52,6 +52,7 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `POST /api/login` | anyone | `LoginIn` | `User`, sets the cookie |
 | `POST /api/logout` | any user | | |
 | `GET /api/me` | any user | | `User` |
+| `GET /api/lectures` | lecturer | | `Lecture[]`, newest first, every stage |
 | `POST /api/lectures` | lecturer | PDF file, `title` | `Lecture` |
 | `GET /api/lectures/{id}` | lecturer | | `Lecture` |
 | `GET /api/lectures/{id}/events` | lecturer | | stream of `Event` (SSE) |
