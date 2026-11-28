@@ -2,7 +2,8 @@
 
 from app.agents.extractor import extract_facts
 from app.agents.parser import parse_slides
+from app.agents.question_prep import prepare_questions
 from app.agents.reviewer import review_facts
 from app.agents.speech import spoken_facts, transcribe
 
-__all__ = ["parse_slides", "extract_facts", "review_facts", "transcribe", "spoken_facts"]
+__all__ = ["parse_slides", "extract_facts", "review_facts", "transcribe", "spoken_facts", "prepare_questions"]
