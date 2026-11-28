@@ -1,0 +1,243 @@
+"""Crossword word choice and layout (B7). Code, not the model, places the interlocking words.
+
+Rules for a valid grid (checked by grid_problems):
+- letters agree wherever two words cross;
+- every horizontal or vertical run of 2 or more letters is exactly one placed word (no accidental words);
+- every word is connected to the others;
+- the grid starts at row 0, column 0 and fits in MAX_SIZE x MAX_SIZE;
+- clues are numbered in reading order, and an across and a down word that start together share a number.
+"""
+
+import random
+import re
+import time
+from dataclasses import dataclass
+
+import models as m
+
+MAX_SIZE = 15        # squares across and down; wider is too small to use in the student panel
+MAX_WORDS = 12
+MIN_WORDS = 5        # CONTRACTS.md: 5+ definitions that can interlock
+ATTEMPTS = 200       # random orders tried; the best layout wins
+TIME_LIMIT = 0.4     # seconds
+
+rng = random.SystemRandom()
+Cell = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Placed:
+    word: str
+    row: int
+    col: int
+    down: bool
+
+    def cells(self) -> list[Cell]:
+        return [(self.row + i * self.down, self.col + i * (not self.down)) for i in range(len(self.word))]
+
+
+# ---------- Choosing words ----------
+
+@dataclass(frozen=True)
+class Entry:
+    word: str   # capitals
+    clue: str
+    fact: m.DefinitionFact
+
+
+def choose_words(facts: list[m.DefinitionFact]) -> tuple[list[Entry], list[str]]:
+    """Usable words, and why each other definition was left out."""
+    entries, notes, seen = [], [], set()
+    for f in facts:
+        term, clue = f.data.term.strip(), " ".join(f.data.meaning.split())
+        word = term.upper()
+        if not (len(term) >= 2 and term.isalpha()):
+            notes.append(f"“{term}” is not a single word")
+        elif len(word) > MAX_SIZE:
+            notes.append(f"“{term}” is longer than {MAX_SIZE} letters")
+        elif word in seen:
+            notes.append(f"“{term}” appears twice")
+        elif re.search(rf"\b{re.escape(term)}\b", clue, re.IGNORECASE):
+            notes.append(f"the clue for “{term}” contains the word")
+        else:
+            seen.add(word)
+            entries.append(Entry(word, clue, f))
+    return entries, notes
+
+
+# ---------- Placing words ----------
+
+class Grid:
+    def __init__(self) -> None:
+        self.letters: dict[Cell, str] = {}
+        self.dirs: dict[Cell, set[bool]] = {}  # directions of the words through each square
+        self.placed: list[Placed] = []
+        self.crossings = 0
+
+    def bounds(self, extra: list[Cell] = ()) -> tuple[int, int, int, int]:
+        cells = list(self.letters) + list(extra)
+        rows, cols = [r for r, _ in cells], [c for _, c in cells]
+        return min(rows), max(rows), min(cols), max(cols)
+
+    def fit(self, p: Placed) -> int | None:
+        """How many words `p` would cross, or None if it cannot go there."""
+        dr, dc = (1, 0) if p.down else (0, 1)
+        cells = p.cells()
+        before, after = (p.row - dr, p.col - dc), (cells[-1][0] + dr, cells[-1][1] + dc)
+        if before in self.letters or after in self.letters:
+            return None
+        crossings = 0
+        for cell, letter in zip(cells, p.word):
+            here = self.letters.get(cell)
+            if here is not None:
+                if here != letter or p.down in self.dirs[cell]:
+                    return None
+                crossings += 1
+            else:  # an empty square must not touch letters on either side
+                for side in ((cell[0] + dc, cell[1] + dr), (cell[0] - dc, cell[1] - dr)):
+                    if side in self.letters:
+                        return None
+        if self.placed and crossings == 0:
+            return None
+        top, bottom, left, right = self.bounds(cells)
+        if bottom - top + 1 > MAX_SIZE or right - left + 1 > MAX_SIZE:
+            return None
+        return crossings
+
+    def add(self, p: Placed, crossings: int) -> None:
+        for cell, letter in zip(p.cells(), p.word):
+            self.letters[cell] = letter
+            self.dirs.setdefault(cell, set()).add(p.down)
+        self.placed.append(p)
+        self.crossings += crossings
+
+    def options(self, word: str) -> list[Placed]:
+        out = []
+        for (r, c), letter in self.letters.items():
+            for i, ch in enumerate(word):
+                if ch != letter:
+                    continue
+                for down in (True, False):
+                    if down not in self.dirs[(r, c)]:
+                        out.append(Placed(word, r - i * down, c - i * (not down), down))
+        return out
+
+    def area(self) -> int:
+        top, bottom, left, right = self.bounds()
+        return (bottom - top + 1) * (right - left + 1)
+
+
+def _attempt(words: list[str]) -> Grid:
+    order = sorted(words, key=lambda w: len(w) + rng.random() * 4, reverse=True)
+    grid = Grid()
+    grid.add(Placed(order[0], 0, 0, rng.random() < 0.5), 0)
+    waiting = order[1:]
+    progress = True
+    while waiting and progress and len(grid.placed) < MAX_WORDS:
+        progress = False
+        for word in list(waiting):
+            best = None
+            for p in grid.options(word):
+                crossings = grid.fit(p)
+                if crossings is None:
+                    continue
+                top, bottom, left, right = grid.bounds(p.cells())
+                score = (crossings, -(bottom - top + 1) * (right - left + 1), rng.random())
+                if best is None or score > best[0]:
+                    best = (score, p, crossings)
+            if best is not None:
+                grid.add(best[1], best[2])
+                waiting.remove(word)
+                progress = True
+                if len(grid.placed) == MAX_WORDS:
+                    break
+    return grid
+
+
+def lay_out(words: list[str]) -> list[Placed]:
+    """The best grid found for these words: most words, then fewest squares, then most crossings.
+    Starts at (0, 0). Words that cannot cross any other are left out."""
+    if not words:
+        return []
+    best, best_score = None, None
+    deadline = time.monotonic() + TIME_LIMIT
+    for _ in range(ATTEMPTS):
+        grid = _attempt(words)
+        score = (len(grid.placed), -grid.area(), grid.crossings)
+        if (best_score is None or score > best_score) and not _runs_problems(grid.placed):
+            best, best_score = grid, score
+        if time.monotonic() > deadline or (best and len(best.placed) == min(len(words), MAX_WORDS) and best.crossings >= len(best.placed)):
+            break
+    if best is None:
+        return []
+    top, _, left, _ = best.bounds()
+    return [Placed(p.word, p.row - top, p.col - left, p.down) for p in best.placed]
+
+
+# ---------- Numbering and checking ----------
+
+def numbered(placed: list[Placed]) -> list[tuple[int, Placed]]:
+    """Reading-order clue numbers; an across and a down word starting on one square share it.
+    Sorted by number, across before down."""
+    starts = sorted({(p.row, p.col) for p in placed})
+    number = {cell: n for n, cell in enumerate(starts, 1)}
+    return sorted(((number[(p.row, p.col)], p) for p in placed), key=lambda x: (x[0], x[1].down))
+
+
+def _runs(letters: dict[Cell, str]) -> list[tuple[Cell, bool, str]]:
+    """Every horizontal and vertical run of 2 or more letters: (start, down, text)."""
+    runs = []
+    for down in (False, True):
+        for cell in letters:
+            prev = (cell[0] - down, cell[1] - (not down))
+            if prev in letters:
+                continue
+            text, here = "", cell
+            while here in letters:
+                text += letters[here]
+                here = (here[0] + down, here[1] + (not down))
+            if len(text) >= 2:
+                runs.append((cell, down, text))
+    return runs
+
+
+def _runs_problems(placed: list[Placed]) -> list[str]:
+    letters: dict[Cell, str] = {}
+    problems = []
+    for p in placed:
+        for cell, letter in zip(p.cells(), p.word):
+            if letters.setdefault(cell, letter) != letter:
+                problems.append(f"letters clash at {cell}")
+    words = {((p.row, p.col), p.down, p.word) for p in placed}
+    for run in _runs(letters):
+        if run not in words:
+            problems.append(f"accidental word “{run[2]}” at {run[0]}")
+    return problems
+
+
+def grid_problems(slots: list[tuple[m.GridSlot, str]]) -> list[str]:
+    """Everything wrong with a finished grid, given each slot and its answer word."""
+    placed = [Placed(word.upper(), s.row, s.col, s.direction == "down") for s, word in slots]
+    if not placed:
+        return ["has no words"]
+    problems = _runs_problems(placed)
+    cells = [c for p in placed for c in p.cells()]
+    if min(r for r, _ in cells) != 0 or min(c for _, c in cells) != 0:
+        problems.append("grid does not start at row 0, column 0")
+    if max(r for r, _ in cells) >= MAX_SIZE or max(c for _, c in cells) >= MAX_SIZE:
+        problems.append(f"grid is larger than {MAX_SIZE} x {MAX_SIZE}")
+    expected = {(p.row, p.col, p.down): n for n, p in numbered(placed)}
+    for s, _ in slots:
+        if expected.get((s.row, s.col, s.direction == "down")) != s.number:
+            problems.append(f"clue {s.number} is numbered wrongly")
+    # connected: walk from one word through shared squares
+    reach, todo = {0}, [0]
+    while todo:
+        a = todo.pop()
+        for b, other in enumerate(placed):
+            if b not in reach and set(placed[a].cells()) & set(other.cells()):
+                reach.add(b)
+                todo.append(b)
+    if len(reach) != len(placed):
+        problems.append("not every word is connected")
+    return problems
