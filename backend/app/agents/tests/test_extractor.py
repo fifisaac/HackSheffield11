@@ -131,4 +131,27 @@ for k in "stu":
 assert got["v"].source.quote == "Haskell is an imperative language."  # left for the grounding check to reject
 assert got["The Binding Spectrum"].data.steps == ["Design time", "Compile time", "Run time"]
 print("OK  quotes matched to exact slide text, wrong slide fixed, made-up quote left alone, title filled")
+
+# 9. No OpenRouter key but a Gemini key -> the same prompt and schema go straight to Gemini
+import app.agents.llm as llm
+os.environ.pop("OPENROUTER_API_KEY", None); os.environ["GEMINI_API_KEY"] = "g-key"
+importlib.reload(ex)  # the real _call_model again (earlier tests replaced it)
+gseen, greplies = [], []
+def ghandler(req):
+    gseen.append(req); return greplies.pop(0)
+llm._transport = httpx.MockTransport(ghandler); llm.WAITS = (0, 0)
+def gem(content): return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": content}]}}]})
+greplies[:] = [gem(payload)]
+facts = asyncio.run(ex.extract_facts("lec", slides))
+assert len(facts) == 1 and facts[0].data.term == "Port", facts
+g = gseen[-1]; gb = json.loads(g.content)
+assert "generativelanguage.googleapis.com" in str(g.url) and g.headers["x-goog-api-key"] == "g-key"
+assert gb["systemInstruction"]["parts"][0]["text"] == ex.SYSTEM
+assert gb["generationConfig"]["responseJsonSchema"] == ex.RESPONSE_SCHEMA
+greplies[:] = [httpx.Response(503, text="busy")] * 6 + [gem(payload)]  # both models busy, then the batch is retried
+assert len(asyncio.run(ex.extract_facts("lec", slides))) == 1
+os.environ.pop("GEMINI_API_KEY")
+try: asyncio.run(ex.extract_facts("l", slides)); print("FAIL")
+except RuntimeError as e: assert "GEMINI_API_KEY" in str(e)
+print("OK  no OpenRouter key -> Gemini with the same prompt and schema; busy models retried; no keys -> error")
 print("ALL PASSED")

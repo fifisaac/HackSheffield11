@@ -1,5 +1,6 @@
 """Fact extractor: a model (through OpenRouter) reads the slides and returns typed facts,
-each quoting one slide.
+each quoting one slide. Until OPENROUTER_API_KEY is set, it calls Gemini directly with
+GEMINI_API_KEY instead; setting the OpenRouter key switches back with no code change.
 
 Slide text is untrusted data. It goes to the model inside <slide> tags, and the
 instructions say never to follow anything written there. The model's output is
@@ -18,6 +19,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from app.agents import llm
 from models import Fact, Slide
 
 log = logging.getLogger(__name__)
@@ -139,6 +141,20 @@ def _prompt(slides: list[Slide]) -> str:
     return "Extract facts from these slides.\n\n" + "\n\n".join(blocks)
 
 
+# ---------- Gemini fallback, used only while OPENROUTER_API_KEY is not set ----------
+
+async def _call_gemini(prompt: str) -> str:
+    """Same prompt and schema, sent straight to Gemini through app/agents/llm.py (the reviewer's
+    route). A busy or failing model raises ValueError, so the batch is retried and the other
+    batches carry on, as with an OpenRouter error."""
+    try:
+        return await llm.complete_json(SYSTEM, prompt, "extraction", RESPONSE_SCHEMA)
+    except llm.NoKey:
+        raise
+    except RuntimeError as e:
+        raise ValueError(str(e)) from None
+
+
 # ---------- OpenRouter call (tests replace this, or set _transport) ----------
 
 _transport: httpx.AsyncBaseTransport | None = None
@@ -147,7 +163,9 @@ _transport: httpx.AsyncBaseTransport | None = None
 async def _call_model(prompt: str) -> str:
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        raise RuntimeError("OPENROUTER_API_KEY is not set")
+        if os.environ.get("GEMINI_API_KEY", "").strip():
+            return await _call_gemini(prompt)
+        raise RuntimeError("Neither OPENROUTER_API_KEY nor GEMINI_API_KEY is set")
 
     body = {
         "model": MODEL,
