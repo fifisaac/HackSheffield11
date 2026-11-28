@@ -12,3 +12,6 @@ dist/
 *.mp3
 *.wav
 *.m4a
+
+# Test lectures are kept on purpose
+!lecture slides/*.pdf
