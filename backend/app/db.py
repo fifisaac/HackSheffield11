@@ -53,6 +53,22 @@ CREATE TABLE IF NOT EXISTS opens (
     PRIMARY KEY (user_id, game_id));
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS questions (
+    id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS live_settings (
+    lecture_id TEXT PRIMARY KEY, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS polls (
+    id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, status TEXT NOT NULL, closes_at TEXT NOT NULL,
+    doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS poll_decisions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS poll_presses (
+    user_id TEXT NOT NULL, poll_id TEXT NOT NULL, kind TEXT NOT NULL, doc TEXT NOT NULL,
+    PRIMARY KEY (user_id, poll_id, kind));
+CREATE TABLE IF NOT EXISTS poll_alerts (
+    poll_id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS topic_summaries (
+    poll_id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
 """
 
 _ready = False
@@ -494,3 +510,170 @@ def get_events(lecture_id: str, after: int = 0) -> list[tuple[int, m.Event]]:
             (lecture_id, after),
         ).fetchall()
     return [(r["seq"], m.Event.model_validate_json(r["doc"])) for r in rows]
+
+
+# ---------- Live check-ins (B8) ----------
+# Poll answers are Attempts (game_id = poll id, item_id = question id); see add_try.
+
+def save_questions(lecture_id: str, questions: list[m.CheckInQuestion]) -> None:
+    """The lecture's question bank, replacing any earlier one. Questions already used in a poll keep
+    their rows, so a poll's question can always be found."""
+    used = {r["question_id"] for r in _polls_rows(lecture_id)}
+    with connect() as conn:
+        if used:
+            marks = ",".join("?" * len(used))
+            conn.execute(f"DELETE FROM questions WHERE lecture_id = ? AND id NOT IN ({marks})", (lecture_id, *used))
+        else:
+            conn.execute("DELETE FROM questions WHERE lecture_id = ?", (lecture_id,))
+        for q in questions:
+            _put_question(conn, q)
+
+
+def _put_question(conn: sqlite3.Connection, q: m.CheckInQuestion) -> None:
+    conn.execute(
+        "INSERT INTO questions (id, lecture_id, doc) VALUES (?, ?, ?) "
+        "ON CONFLICT (id) DO UPDATE SET lecture_id = excluded.lecture_id, doc = excluded.doc",
+        (q.id, q.lecture_id, _dump(q)),
+    )
+
+
+def update_question(q: m.CheckInQuestion) -> None:
+    with connect() as conn:
+        _put_question(conn, q)
+
+
+def get_questions(lecture_id: str) -> list[m.CheckInQuestion]:
+    with connect() as conn:
+        rows = conn.execute("SELECT doc FROM questions WHERE lecture_id = ? ORDER BY rowid", (lecture_id,)).fetchall()
+    return [m.CheckInQuestion.model_validate_json(r["doc"]) for r in rows]
+
+
+def get_question(question_id: str) -> m.CheckInQuestion | None:
+    with connect() as conn:
+        row = conn.execute("SELECT doc FROM questions WHERE id = ?", (question_id,)).fetchone()
+    return m.CheckInQuestion.model_validate_json(row["doc"]) if row else None
+
+
+def get_live_settings(lecture_id: str) -> m.LiveSettings:
+    with connect() as conn:
+        row = conn.execute("SELECT doc FROM live_settings WHERE lecture_id = ?", (lecture_id,)).fetchone()
+    return m.LiveSettings.model_validate_json(row["doc"]) if row else m.LiveSettings(lecture_id=lecture_id)
+
+
+def save_live_settings(settings: m.LiveSettings) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO live_settings (lecture_id, doc) VALUES (?, ?) "
+            "ON CONFLICT (lecture_id) DO UPDATE SET doc = excluded.doc",
+            (settings.lecture_id, _dump(settings)),
+        )
+
+
+def _polls_rows(lecture_id: str) -> list[dict]:
+    with connect() as conn:
+        rows = conn.execute("SELECT doc FROM polls WHERE lecture_id = ? ORDER BY rowid", (lecture_id,)).fetchall()
+    return [json.loads(r["doc"]) for r in rows]
+
+
+def open_poll_if_none(poll: m.Poll) -> bool:
+    """Saves the poll only if no other poll of its lecture is open, in one locked transaction, so two
+    requests can never open two polls. True if it was saved."""
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM polls WHERE lecture_id = ? AND status = 'open'", (poll.lecture_id,)).fetchone():
+            return False
+        conn.execute(
+            "INSERT INTO polls (id, lecture_id, status, closes_at, doc) VALUES (?, ?, ?, ?, ?)",
+            (poll.id, poll.lecture_id, poll.status, poll.closes_at, _dump(poll)),
+        )
+    return True
+
+
+def set_poll_status(poll_id: str, status: str, only_if_open: bool = True) -> m.Poll | None:
+    """Closes or stops a poll. With only_if_open, a poll that is no longer open is left alone and None
+    is returned, so only one caller ever closes it."""
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT doc, status FROM polls WHERE id = ?", (poll_id,)).fetchone()
+        if row is None or (only_if_open and row["status"] != "open"):
+            return None
+        poll = m.Poll.model_validate_json(row["doc"]).model_copy(update={"status": status})
+        conn.execute("UPDATE polls SET status = ?, doc = ? WHERE id = ?", (status, _dump(poll), poll_id))
+    return poll
+
+
+def get_poll(poll_id: str) -> m.Poll | None:
+    with connect() as conn:
+        row = conn.execute("SELECT doc FROM polls WHERE id = ?", (poll_id,)).fetchone()
+    return m.Poll.model_validate_json(row["doc"]) if row else None
+
+
+def get_polls(lecture_id: str) -> list[m.Poll]:
+    return [m.Poll.model_validate(d) for d in _polls_rows(lecture_id)]
+
+
+def due_polls(now_iso: str, lecture_id: str | None = None) -> list[m.Poll]:
+    """Open polls whose closing time has passed (ISO UTC strings compare in time order)."""
+    sql, args = "SELECT doc FROM polls WHERE status = 'open' AND closes_at <= ?", [now_iso]
+    if lecture_id:
+        sql, args = sql + " AND lecture_id = ?", args + [lecture_id]
+    with connect() as conn:
+        rows = conn.execute(sql, args).fetchall()
+    return [m.Poll.model_validate_json(r["doc"]) for r in rows]
+
+
+def add_decision(decision: m.PollDecision) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO poll_decisions (lecture_id, doc) VALUES (?, ?)", (decision.lecture_id, _dump(decision)))
+
+
+def get_decisions(lecture_id: str) -> list[m.PollDecision]:
+    with connect() as conn:
+        rows = conn.execute("SELECT doc FROM poll_decisions WHERE lecture_id = ? ORDER BY seq", (lecture_id,)).fetchall()
+    return [m.PollDecision.model_validate_json(r["doc"]) for r in rows]
+
+
+def add_press(press: m.PollPress) -> bool:
+    """At most one of each kind per student per poll. True if this one was new."""
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO poll_presses (user_id, poll_id, kind, doc) VALUES (?, ?, ?, ?)",
+            (press.user_id, press.poll_id, press.kind, _dump(press)),
+        )
+        return cur.rowcount == 1
+
+
+def press_counts(poll_id: str) -> dict[str, int]:
+    with connect() as conn:
+        rows = conn.execute("SELECT kind, COUNT(*) AS n FROM poll_presses WHERE poll_id = ? GROUP BY kind", (poll_id,)).fetchall()
+    return {r["kind"]: r["n"] for r in rows}
+
+
+def save_alert(alert: m.PollAlert) -> bool:
+    """One alert per poll: the first time it holds. True if this one was new."""
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO poll_alerts (poll_id, lecture_id, doc) VALUES (?, ?, ?)",
+            (alert.poll_id, alert.lecture_id, _dump(alert)),
+        )
+        return cur.rowcount == 1
+
+
+def get_alerts(lecture_id: str) -> list[m.PollAlert]:
+    with connect() as conn:
+        rows = conn.execute("SELECT doc FROM poll_alerts WHERE lecture_id = ? ORDER BY rowid", (lecture_id,)).fetchall()
+    return [m.PollAlert.model_validate_json(r["doc"]) for r in rows]
+
+
+def save_summary(summary: m.TopicSummary) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO topic_summaries (poll_id, lecture_id, doc) VALUES (?, ?, ?)",
+            (summary.poll_id, summary.lecture_id, _dump(summary)),
+        )
+
+
+def get_summaries(lecture_id: str) -> list[m.TopicSummary]:
+    with connect() as conn:
+        rows = conn.execute("SELECT doc FROM topic_summaries WHERE lecture_id = ? ORDER BY rowid", (lecture_id,)).fetchall()
+    return [m.TopicSummary.model_validate_json(r["doc"]) for r in rows]
