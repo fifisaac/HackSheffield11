@@ -1,0 +1,12 @@
+[
+  {
+    "id": "u_lec",
+    "role": "lecturer",
+    "display_name": "Demo Lecturer"
+  },
+  {
+    "id": "u_s1",
+    "role": "student",
+    "display_name": "Demo Student 1"
+  }
+]

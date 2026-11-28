@@ -1,0 +1,14 @@
+[
+  {
+    "id": "t1",
+    "start": 0.0,
+    "end": 6.5,
+    "text": "So on this slide you can see the two transport protocols we care about."
+  },
+  {
+    "id": "t2",
+    "start": 6.5,
+    "end": 14.0,
+    "text": "Something that isn't written here: TCP slows down its sending rate when it detects packet loss."
+  }
+]

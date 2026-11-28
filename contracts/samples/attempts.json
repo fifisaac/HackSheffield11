@@ -1,0 +1,12 @@
+[
+  {
+    "user_id": "u_s1",
+    "game_id": "g_cross",
+    "item_id": "x1",
+    "fact_id": "f1",
+    "response": "port",
+    "correct": true,
+    "try_number": 1,
+    "at": "2026-11-28T12:05:00Z"
+  }
+]

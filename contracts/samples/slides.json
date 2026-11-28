@@ -1,0 +1,18 @@
+[
+  {
+    "number": 1,
+    "text": "Transport layer basics\nA port is a number that identifies an application on a host.\nA segment is the unit of data sent by TCP.\nLatency is the time taken for data to travel from sender to receiver.\nThroughput is the amount of data delivered per unit of time.\nAn acknowledgement is a message confirming that data has arrived."
+  },
+  {
+    "number": 2,
+    "text": "TCP three-way handshake\n1. Client sends SYN\n2. Server replies with SYN-ACK\n3. Client sends ACK\nThe handshake completes before application data is exchanged."
+  },
+  {
+    "number": 3,
+    "text": "Protocols by layer\nTransport: TCP, UDP\nApplication: HTTP, SMTP, DNS, FTP"
+  },
+  {
+    "number": 4,
+    "text": "TCP and UDP\nTCP delivers bytes to the application in order.\nUDP does not guarantee delivery.\nUDP sends data without a handshake."
+  }
+]

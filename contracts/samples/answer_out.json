@@ -1,0 +1,30 @@
+[
+  {
+    "correct": false,
+    "tries_left": 2,
+    "hint": null,
+    "answer": null,
+    "explanation": null,
+    "source": null
+  },
+  {
+    "correct": false,
+    "tries_left": 1,
+    "hint": "Starts with P. See slide 1.",
+    "answer": null,
+    "explanation": null,
+    "source": null
+  },
+  {
+    "correct": false,
+    "tries_left": 0,
+    "hint": null,
+    "answer": "PORT",
+    "explanation": "",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "A port is a number that identifies an application on a host."
+    }
+  }
+]

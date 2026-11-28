@@ -1,0 +1,268 @@
+[
+  {
+    "id": "f1",
+    "lecture_id": "lec_demo",
+    "type": "definition",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "A port is a number that identifies an application on a host."
+    },
+    "data": {
+      "term": "Port",
+      "meaning": "A number that identifies an application on a host"
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f2",
+    "lecture_id": "lec_demo",
+    "type": "definition",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "A segment is the unit of data sent by TCP."
+    },
+    "data": {
+      "term": "Segment",
+      "meaning": "The unit of data sent by TCP"
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f3",
+    "lecture_id": "lec_demo",
+    "type": "definition",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "Latency is the time taken for data to travel from sender to receiver."
+    },
+    "data": {
+      "term": "Latency",
+      "meaning": "The time taken for data to travel from sender to receiver"
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f4",
+    "lecture_id": "lec_demo",
+    "type": "definition",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "Throughput is the amount of data delivered per unit of time."
+    },
+    "data": {
+      "term": "Throughput",
+      "meaning": "The amount of data delivered per unit of time"
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f5",
+    "lecture_id": "lec_demo",
+    "type": "definition",
+    "source": {
+      "kind": "slide",
+      "ref": "1",
+      "quote": "An acknowledgement is a message confirming that data has arrived."
+    },
+    "data": {
+      "term": "Acknowledgement",
+      "meaning": "A message confirming that data has arrived"
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f6",
+    "lecture_id": "lec_demo",
+    "type": "process",
+    "source": {
+      "kind": "slide",
+      "ref": "2",
+      "quote": "1. Client sends SYN\n2. Server replies with SYN-ACK\n3. Client sends ACK"
+    },
+    "data": {
+      "title": "TCP three-way handshake",
+      "steps": [
+        "Client sends SYN",
+        "Server replies with SYN-ACK",
+        "Client sends ACK"
+      ]
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f7",
+    "lecture_id": "lec_demo",
+    "type": "category",
+    "source": {
+      "kind": "slide",
+      "ref": "3",
+      "quote": "Transport: TCP, UDP\nApplication: HTTP, SMTP, DNS, FTP"
+    },
+    "data": {
+      "title": "Protocols by layer",
+      "categories": [
+        {
+          "name": "Transport",
+          "members": [
+            "TCP",
+            "UDP"
+          ]
+        },
+        {
+          "name": "Application",
+          "members": [
+            "HTTP",
+            "SMTP",
+            "DNS",
+            "FTP"
+          ]
+        }
+      ]
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f8",
+    "lecture_id": "lec_demo",
+    "type": "claim",
+    "source": {
+      "kind": "slide",
+      "ref": "4",
+      "quote": "UDP does not guarantee delivery."
+    },
+    "data": {
+      "statement": "UDP guarantees that data arrives.",
+      "is_true": false,
+      "explanation": "UDP does not guarantee delivery."
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f9",
+    "lecture_id": "lec_demo",
+    "type": "claim",
+    "source": {
+      "kind": "slide",
+      "ref": "4",
+      "quote": "TCP delivers bytes to the application in order."
+    },
+    "data": {
+      "statement": "TCP delivers bytes to the application in order.",
+      "is_true": true,
+      "explanation": "Ordering is part of TCP."
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f10",
+    "lecture_id": "lec_demo",
+    "type": "claim",
+    "source": {
+      "kind": "slide",
+      "ref": "2",
+      "quote": "The handshake completes before application data is exchanged."
+    },
+    "data": {
+      "statement": "In this lecture's handshake, application data is exchanged before it completes.",
+      "is_true": false,
+      "explanation": "The handshake completes first."
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f11",
+    "lecture_id": "lec_demo",
+    "type": "claim",
+    "source": {
+      "kind": "slide",
+      "ref": "4",
+      "quote": "UDP sends data without a handshake."
+    },
+    "data": {
+      "statement": "UDP sends data without a handshake.",
+      "is_true": true,
+      "explanation": "UDP has no connection setup."
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  },
+  {
+    "id": "f12",
+    "lecture_id": "lec_demo",
+    "type": "claim",
+    "source": {
+      "kind": "speech",
+      "ref": "t2",
+      "quote": "TCP slows down its sending rate when it detects packet loss."
+    },
+    "data": {
+      "statement": "TCP slows its sending rate when it detects packet loss.",
+      "is_true": true,
+      "explanation": "The lecturer said this aloud; it is not on the slides."
+    },
+    "review": {
+      "verdict": "pass",
+      "reason": "Supported by the quoted source."
+    },
+    "approval": "approved",
+    "edited": false
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "students_total": 60,
+  "students_active": 42,
+  "games": [
+    {
+      "game_id": "g_cross",
+      "opened": 40,
+      "completed": 25
+    },
+    {
+      "game_id": "g_odd",
+      "opened": 36,
+      "completed": 33
+    }
+  ],
+  "facts": [
+    {
+      "fact_id": "f1",
+      "attempts": 40,
+      "correct": 33
+    },
+    {
+      "fact_id": "f7",
+      "attempts": 71,
+      "correct": 39
+    }
+  ]
+}
