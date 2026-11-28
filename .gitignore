@@ -15,3 +15,6 @@ dist/
 
 # Test lectures are kept on purpose
 !lecture slides/*.pdf
+
+# Agent evaluation results (slide text and model output)
+eval_results/

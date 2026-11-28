@@ -56,6 +56,19 @@ It makes one structured JSON call through `app/agents/llm.py`, the same way the 
 - **Gemini:** models are tried in the order of `GEMINI_MODELS`. Limits are per project and per model (requests per minute, tokens per minute, requests per day) and change often: see https://aistudio.google.com/rate-limit.
 - **ElevenLabs:** the app only needs a key with the **speech to text** permission (`scribe_v3`). Limits are transcriptions at once, by plan: Free 8, Starter 12, Creator 20, Pro 40, Scale and Business 60; no per-minute limit is documented. A key with `user_read` also lets the tool show your plan and usage.
 
+## Agent evaluation
+
+`backend/tests/eval_agents.py` runs the real agents on course decks from `lecture slides/` and scores them the way the pipeline would: facts by type, definitions, crossword words placed, games built, quotes not on their slide, and (with `--review`) the reviewer's pass/flag/reject counts.
+
+```powershell
+.venv\Scripts\python backend/tests/eval_agents.py                                                  # current prompt, 5 decks
+.venv\Scripts\python backend/tests/eval_agents.py --prompt backend/tests/prompts/extractor_trial.txt  # current vs trial
+.venv\Scripts\python backend/tests/eval_agents.py --decks 3,8 --review --fake                        # free: sample agents
+.venv\Scripts\python backend/tests/eval_agents.py --prompt backend/tests/prompts/extractor_trial.txt --repeat 3  # averaged over 3 runs
+```
+
+Model output varies from run to run, so compare prompts with `--repeat 3` or more: the table then shows each measure's mean, its range, and in how many runs a crossword was built. A trial prompt only replaces the extractor's prompt during the run. Each deck costs about 3-4 model calls per prompt (about double with `--review`). Results are saved to `backend/tests/eval_results/` (git-ignored).
+
 ## Check
 
 ```powershell
