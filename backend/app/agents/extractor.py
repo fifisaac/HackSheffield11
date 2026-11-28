@@ -4,7 +4,9 @@ each quoting one slide.
 Slide text is untrusted data. It goes to the model inside <slide> tags, and the
 instructions say never to follow anything written there. The model's output is
 then checked by code: only facts that fit `models.py` and name a real slide are kept.
-Whether each quote really appears on its slide is the grounding check in reviewer.py (A3).
+Each quote is matched back to the exact slide text first (see `_locate`), so small copying
+slips do not get good facts rejected. Whether a quote really appears on its slide is still
+decided by the grounding check in reviewer.py (A3).
 """
 
 import asyncio
@@ -176,14 +178,23 @@ async def _call_model(prompt: str) -> str:
 
 # ---------- Turning model output into Facts ----------
 
+def _title(raw: _RawFact) -> str | None:
+    """Models often leave out a process or category title. The quote is then usually the
+    slide heading, so its first line stands in rather than the fact being dropped."""
+    if raw.title and raw.title.strip():
+        return raw.title
+    first = " ".join(raw.quote.strip().split("\n")[0].split()).rstrip(":")
+    return first[:80] or None
+
+
 def _data(raw: _RawFact) -> dict:
     if raw.type == "definition":
         return {"term": raw.term, "meaning": raw.meaning}
     if raw.type == "process":
-        return {"title": raw.title, "steps": raw.steps}
+        return {"title": _title(raw), "steps": raw.steps}
     if raw.type == "category":
         groups = [g.model_dump() for g in raw.categories or []]
-        return {"title": raw.title, "categories": groups}
+        return {"title": _title(raw), "categories": groups}
     return {"statement": raw.statement, "is_true": raw.is_true, "explanation": raw.explanation}
 
 
@@ -202,6 +213,58 @@ def _to_fact(raw: _RawFact, lecture_id: str, fact_id: str) -> Fact:
 def _key(raw: _RawFact) -> tuple:
     """Two facts with the same type and content are duplicates."""
     return (raw.type, json.dumps(_data(raw), sort_keys=True).lower())
+
+
+# ---------- Matching quotes back to the slide text ----------
+
+_FOLD = {
+    "‘": "'", "’": "'", "‚": "'", "′": "'", "`": "'",
+    "“": '"', "”": '"', "„": '"', "″": '"',
+    "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-",
+    "…": "...", "→": "->", " ": " ",
+}
+_SKIP = set("•▪◦●■‣⁃")  # bullet marks models tend to drop
+
+
+def _fold(text: str) -> tuple[str, list[int]]:
+    """Text without whitespace or bullets, with quote marks and dashes made plain and in lower
+    case, plus where each folded character came from in the original."""
+    out: list[str] = []
+    where: list[int] = []
+    for i, ch in enumerate(text):
+        if ch.isspace() or ch in _SKIP:
+            continue
+        for c in _FOLD.get(ch, ch).lower():
+            if not c.isspace():
+                out.append(c)
+                where.append(i)
+    return "".join(out), where
+
+
+def snap(quote: str, text: str) -> str | None:
+    """The passage of `text` that `quote` copies, allowing for whitespace, case, bullets, quote
+    marks and dashes, returned exactly as it appears in `text`. None if it is not there."""
+    q, _ = _fold(quote)
+    if len(q) < 4:
+        return None
+    t, where = _fold(text)
+    pos = t.find(q)
+    if pos < 0:
+        return None
+    return text[where[pos] : where[pos + len(q) - 1] + 1]
+
+
+def _locate(raw: _RawFact, by_number: dict[int, Slide]) -> _RawFact:
+    """Replaces the quote with the exact slide text it copies. Models often straighten quote
+    marks or dashes, change case, or give a neighbouring slide's number. A quote found on no
+    slide is left as it is, so the grounding check rejects the fact."""
+    stated = by_number.get(raw.slide)
+    if stated is not None and (exact := snap(raw.quote, stated.text)) is not None:
+        return raw.model_copy(update={"quote": exact})
+    found = [(n, exact) for n, s in by_number.items() if (exact := snap(raw.quote, s.text)) is not None]
+    if len(found) == 1:
+        return raw.model_copy(update={"slide": found[0][0], "quote": found[0][1]})
+    return raw
 
 
 def _parse(text: str) -> list[_RawFact]:
@@ -242,10 +305,12 @@ async def extract_facts(lecture_id: str, slides: list[Slide]) -> list[Fact]:
     if all(r is None for r in results):
         raise RuntimeError("Fact extraction failed: every call to the model failed")
 
-    known = {s.number for s in slides}
+    by_number = {s.number: s for s in slides}
+    known = set(by_number)
+    located = (_locate(r, by_number) for batch in results for r in batch or [])
     facts: list[Fact] = []
     seen: set[tuple] = set()
-    for raw in sorted((r for batch in results for r in batch or []), key=lambda r: r.slide):
+    for raw in sorted(located, key=lambda r: r.slide):
         if raw.slide not in known:
             log.info("extractor: dropped fact naming unknown slide %s", raw.slide)
             continue
