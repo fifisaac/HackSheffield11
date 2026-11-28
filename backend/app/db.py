@@ -11,13 +11,14 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import TypeAdapter
 
 import models as m
+from app import security
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "contracts" / "samples"
@@ -27,7 +28,10 @@ FactAdapter: TypeAdapter[m.Fact] = TypeAdapter(m.Fact)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY, role TEXT NOT NULL, doc TEXT NOT NULL);
+    id TEXT PRIMARY KEY, role TEXT NOT NULL, doc TEXT NOT NULL,
+    username TEXT, password_hash TEXT);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lectures (
     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, doc TEXT NOT NULL, pdf BLOB);
 CREATE TABLE IF NOT EXISTS slides (
@@ -76,8 +80,10 @@ def connect() -> Iterator[sqlite3.Connection]:
     try:
         if not _ready:
             conn.executescript(SCHEMA)
-            if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+            _migrate(conn)
+            if conn.execute("SELECT COUNT(*) FROM lectures").fetchone()[0] == 0:
                 _seed(conn)
+            _sync_accounts(conn)
             _ready = True
         yield conn
         conn.commit()
@@ -93,10 +99,17 @@ def _sample(name: str):
     return json.loads((SAMPLES / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Brings databases made before logins (B6) up to date."""
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+    for column in ("username", "password_hash"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users (username)")
+
+
 def _seed(conn: sqlite3.Connection) -> None:
-    """Loads contracts/samples/ into an empty database."""
-    for u in _sample("users"):
-        _put_user(conn, m.User.model_validate(u))
+    """Loads contracts/samples/ into an empty database. Users come from demo_accounts.json."""
     lecture = m.Lecture.model_validate(_sample("lecture"))
     conn.execute(
         "INSERT INTO lectures (id, created_at, doc) VALUES (?, ?, ?)",
@@ -116,13 +129,31 @@ def _seed(conn: sqlite3.Connection) -> None:
         _put_event(conn, m.Event.model_validate(e))
 
 
-# ---------- Users ----------
+# ---------- Users and sessions ----------
 
-def _put_user(conn: sqlite3.Connection, user: m.User) -> None:
-    conn.execute(
-        "INSERT OR REPLACE INTO users (id, role, doc) VALUES (?, ?, ?)",
-        (user.id, user.role, _dump(user)),
-    )
+ACCOUNTS_FILE = Path(__file__).resolve().parent / "demo_accounts.json"
+SESSION_HOURS = 12
+
+
+def _sync_accounts(conn: sqlite3.Connection) -> None:
+    """Makes the users table match demo_accounts.json. Runs at every start, so editing that
+    file and restarting is all it takes to change the demo accounts."""
+    accounts = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8"))["accounts"]
+    override = os.environ.get("DEMO_PASSWORD") or None
+    keep = [a["id"] for a in accounts]
+    marks = ",".join("?" * len(keep))
+    conn.execute(f"DELETE FROM sessions WHERE user_id NOT IN ({marks})", keep)
+    conn.execute(f"DELETE FROM users WHERE id NOT IN ({marks})", keep)
+    conn.execute("UPDATE users SET username = NULL")  # so usernames can move between accounts
+    for a in accounts:
+        user = m.User(id=a["id"], role=a["role"], display_name=a["display_name"])
+        conn.execute(
+            "INSERT INTO users (id, role, doc, username, password_hash) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET role = excluded.role, doc = excluded.doc, "
+            "username = excluded.username, password_hash = excluded.password_hash",
+            (user.id, user.role, _dump(user), a["username"].strip().lower(),
+             security.hash_password(override or a["password"])),
+        )
 
 
 def get_user(user_id: str) -> m.User | None:
@@ -131,9 +162,49 @@ def get_user(user_id: str) -> m.User | None:
     return m.User.model_validate_json(row["doc"]) if row else None
 
 
-def count_students() -> int:
+def check_login(username: str, password: str) -> m.User | None:
+    """The user if the username and password match, otherwise None."""
     with connect() as conn:
-        return conn.execute("SELECT COUNT(*) FROM users WHERE role = 'student'").fetchone()[0]
+        row = conn.execute(
+            "SELECT doc, password_hash FROM users WHERE username = ?", (username.strip().lower(),)
+        ).fetchone()
+    ok = security.verify_password(password, row["password_hash"] if row else None)
+    return m.User.model_validate_json(row["doc"]) if row and ok else None
+
+
+def create_session(user_id: str) -> str:
+    """Returns the token for the cookie. Only its hash is stored."""
+    token = security.new_token()
+    expires = datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now(),))
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (security.hash_token(token), user_id, expires.strftime("%Y-%m-%dT%H:%M:%SZ")),
+        )
+    return token
+
+
+def session_user(token: str) -> m.User | None:
+    """The logged-in user for a cookie token, or None if it is unknown or expired."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT u.doc FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token_hash = ? AND s.expires_at > ?",
+            (security.hash_token(token), now()),
+        ).fetchone()
+    return m.User.model_validate_json(row["doc"]) if row else None
+
+
+def delete_session(token: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (security.hash_token(token),))
+
+
+def student_ids() -> set[str]:
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM users WHERE role = 'student'").fetchall()
+    return {r["id"] for r in rows}
 
 
 # ---------- Lectures ----------
