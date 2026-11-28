@@ -2,17 +2,30 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Lecture } from "../shared/contracts";
 import { getLectures } from "./data";
+import LoadError from "./LoadError";
 
 export default function StudentHome() {
   const [lectures, setLectures] = useState<Lecture[] | null>(null);
   const [sample, setSample] = useState(false);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    getLectures().then((r) => {
-      setLectures(r.data);
-      setSample(r.sample);
-    });
+    getLectures().then(
+      (r) => {
+        setLectures(r.data);
+        setSample(r.sample);
+      },
+      setError,
+    );
   }, []);
+
+  if (error) {
+    return (
+      <section className="max-w-sm text-sm">
+        <LoadError error={error} />
+      </section>
+    );
+  }
 
   return (
     <section className="max-w-sm text-sm text-slate-700">

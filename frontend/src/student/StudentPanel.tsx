@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
+import LoadError from "./LoadError";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -39,16 +40,21 @@ export default function StudentPanel() {
   const [paused, setPaused] = useState(readPaused);
   const [open, setOpen] = useState<StudentGame | null>(null);
   const [progress, setProgress] = useState<ItemProgress[]>([]);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    getLectures().then((r) => setTitle(r.data.find((l) => l.id === lectureId)?.title ?? ""));
+    getLectures().then((r) => setTitle(r.data.find((l) => l.id === lectureId)?.title ?? ""), () => undefined);
   }, [lectureId]);
 
   const loadGames = useCallback(() => {
-    getGames(lectureId).then((r) => {
-      setGames(r.data);
-      setSample(r.sample);
-    });
+    getGames(lectureId).then(
+      (r) => {
+        setGames(r.data);
+        setSample(r.sample);
+        setError(null);
+      },
+      setError,
+    );
   }, [lectureId]);
 
   useEffect(() => {
@@ -120,7 +126,7 @@ export default function StudentPanel() {
             </div>
           ) : (
             <>
-              {games === null && <p className="text-slate-500">Loading…</p>}
+              {error ? <LoadError error={error} /> : games === null && <p className="text-slate-500">Loading…</p>}
               {games?.length === 0 && <p className="text-slate-500">No games released yet.</p>}
               <ul className="space-y-1">
                 {games?.map((g) => (

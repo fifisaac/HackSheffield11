@@ -9,12 +9,22 @@ import type { AnswerIn, AnswerOut, ItemProgress, Lecture, StudentGame } from "..
 // `sample` tells the screen which one it got, so it can say so.
 export type Loaded<T> = { data: T; sample: boolean };
 
+// Only fall back when the backend is not there (network error or 5xx).
+// A 4xx is a real answer, e.g. 401 means "log in", so it is passed on.
+function backendMissing(error: unknown): boolean {
+  const status = /^(\d{3}) /.exec(error instanceof Error ? error.message : "");
+  return !status || Number(status[1]) >= 500;
+}
+
+export function needsLogin(error: unknown): boolean {
+  return error instanceof Error && /^40[13] /.test(error.message);
+}
+
 async function withSample<T>(load: () => Promise<T>, sample: T): Promise<Loaded<T>> {
   try {
-    const data = await load();
-    if (data === undefined || data === null) throw new Error("empty response");
-    return { data, sample: false };
-  } catch {
+    return { data: await load(), sample: false };
+  } catch (error) {
+    if (!backendMissing(error)) throw error;
     return { data: sample, sample: true };
   }
 }
