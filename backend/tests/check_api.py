@@ -675,12 +675,17 @@ os.environ.pop("SAMPLE_AGENTS")
 # ---------- Agent evaluation tool (B5), on the sample agents: no model calls ----------
 sys.path.insert(0, str(REPO / "backend" / "tests"))
 import eval_agents
-evaluated = asyncio.run(eval_agents.main(["--fake", "--decks", "3,4", "--review", "--no-save"]))
+evaluated = asyncio.run(eval_agents.main(["--fake", "--decks", "3,4", "--review", "--repeat", "2", "--no-save"]))
 [(deck, runs)] = evaluated.items()  # Lecture 4 is a .pptx, so it is skipped
 r = runs["current"]
-assert deck.startswith("3 ") and "error" not in r, runs
-assert r["definitions"] == 5 and r["fit_crossword"] == 5 and r["placed"] == 5 and "crossword" in r["games"], r
-assert r["bad_quotes"] == 0 and r["reviewer"] == {"pass": r["facts"]}, r
+assert deck.startswith("3 ") and "error" not in r and r["ok"] == r["runs"] == 2 and len(r["each"]) == 2, runs
+mean = r["mean"]
+assert mean["definitions"] == 5 and mean["fit_crossword"] == 5 and mean["placed"] == 5, mean
+assert r["crossword_built"] == 2 and "crossword" in r["games"] and mean["bad_quotes"] == 0, r
+assert r["reviewer"] == {"pass": mean["facts"], "flag": 0, "reject": 0}, r["reviewer"]
+# Averaging: means, ranges and failed runs.
+two = eval_agents.aggregate([{**r["each"][0], "definitions": 4}, {**r["each"][0], "definitions": 6}, {"error": "busy"}])
+assert two["ok"] == 2 and two["errors"] == ["busy"] and eval_agents.cell(two, "definitions") == "5 (4-6)", two
 print("agent evaluation tool ok")
 
 check("/api/lectures/missing", None, "get", 404)

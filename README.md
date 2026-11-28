@@ -64,9 +64,10 @@ It makes one structured JSON call through `app/agents/llm.py`, the same way the 
 .venv\Scripts\python backend/tests/eval_agents.py                                                  # current prompt, 5 decks
 .venv\Scripts\python backend/tests/eval_agents.py --prompt backend/tests/prompts/extractor_trial.txt  # current vs trial
 .venv\Scripts\python backend/tests/eval_agents.py --decks 3,8 --review --fake                        # free: sample agents
+.venv\Scripts\python backend/tests/eval_agents.py --prompt backend/tests/prompts/extractor_trial.txt --repeat 3  # averaged over 3 runs
 ```
 
-A trial prompt only replaces the extractor's prompt during the run. Each deck costs about 3-4 model calls per prompt (about double with `--review`). Results are saved to `backend/tests/eval_results/` (git-ignored).
+Model output varies from run to run, so compare prompts with `--repeat 3` or more: the table then shows each measure's mean, its range, and in how many runs a crossword was built. A trial prompt only replaces the extractor's prompt during the run. Each deck costs about 3-4 model calls per prompt (about double with `--review`). Results are saved to `backend/tests/eval_results/` (git-ignored).
 
 ## Check
 
