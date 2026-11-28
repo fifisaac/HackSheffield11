@@ -1,0 +1,83 @@
+/* Lecture notes on a desk: cool paper, deep ink, a highlighter yellow that marks what was checked */
+:root {
+  --ink: #16233A;
+  --paper: #F3F5F7;
+  --paper-2: #E4E9EE;
+  --soft: #44526A;
+  --soft-dark: #C3CEDC;
+  --highlight: #F2C94C;
+  --teal: #1D6F65;
+  --teal-light: #7FD1C4;
+}
+
+section {
+  padding: 128px;
+  box-sizing: border-box;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Inter', Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+
+section.dark { background: var(--ink); color: var(--paper); }
+section.alt { background: var(--paper-2); }
+section.yellow { background: var(--highlight); color: var(--ink); }
+
+h1, h2, h3 { font-family: 'Space Grotesk', Arial, sans-serif; color: inherit; }
+h1 { font-size: 120px; font-weight: 700; line-height: 1.05; }
+h2 { font-size: 72px; font-weight: 700; line-height: 1.1; }
+h3 { font-size: 44px; font-weight: 600; line-height: 1.15; }
+p { font-size: 32px; line-height: 1.4; color: var(--soft); }
+section.dark p { color: var(--soft-dark); }
+section.yellow p { color: var(--ink); }
+
+.eyebrow { font-size: 28px; font-weight: 600; letter-spacing: 3px; color: var(--teal); }
+section.dark .eyebrow { color: var(--teal-light); }
+section.yellow .eyebrow { color: var(--ink); }
+
+.lead { font-size: 44px; line-height: 1.3; color: var(--ink); max-width: 1400px; }
+section.dark .lead { color: var(--paper); }
+
+.small { font-size: 24px; }
+.grow { flex: 1; }
+
+/* A highlighted block, like the quote highlight on the approval screen */
+.marked { background: var(--highlight); color: var(--ink); padding: 12px 24px; border-radius: 4px; align-self: flex-start; }
+
+.row { display: flex; gap: 48px; }
+.cols3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 40px; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+
+.card { background: var(--paper); border-radius: 12px; padding: 40px; display: flex; flex-direction: column; gap: 16px; }
+section.alt .card { background: var(--paper); }
+section.dark .card { background: #22324D; }
+.card .num { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 72px; font-weight: 700; color: var(--teal); line-height: 1; }
+section.dark .card .num { color: var(--highlight); }
+.card .body { font-size: 28px; line-height: 1.35; }
+
+/* Pipeline */
+.pipeline { display: flex; align-items: stretch; gap: 0; }
+.step { width: 270px; background: var(--paper-2); border-radius: 12px; padding: 32px 28px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.step .stage { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 40px; font-weight: 700; color: var(--ink); }
+.step .who { font-size: 24px; font-weight: 600; color: var(--teal); }
+.step .what { font-size: 24px; line-height: 1.35; color: var(--soft); }
+.step.human { background: var(--highlight); }
+.step.human .who, .step.human .what { color: var(--ink); }
+.join { width: 64px; align-self: center; color: var(--soft); border-width: 3px; }
+
+/* Content to game table */
+table.match { font-size: 32px; color: var(--ink); width: 100%; }
+table.match tr.head { background: var(--ink); }
+table.match tr.head th { color: var(--paper); }
+
+/* Simple numbered steps */
+.steps { display: flex; flex-direction: column; gap: 28px; }
+.steprow { display: flex; gap: 32px; align-items: center; }
+.steprow .n { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 44px; font-weight: 700; color: var(--highlight); width: 64px; }
+.steprow .t { font-size: 40px; color: var(--paper); }
+
+/* Arrivals */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.in { animation: rise 500ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
