@@ -140,6 +140,13 @@ print("OK  OpenRouter 500 -> Gemini; Gemini 429 retried; key in a header")
 assert llm._wait_for('{"retryDelay": "7s"}', 4) == 8 and llm._wait_for('{"retryDelay": "90s"}', 4) == llm.MAX_WAIT
 assert llm._wait_for("busy", 4) == 4 and llm._wait_for('{"retryDelay": "7s"}', 0) == 0
 print("OK  Gemini's suggested retry delay is used, capped")
+quota_429 = lambda: httpx.Response(429, text='{"error": {"details": [{"retryDelay": "35000s"}]}}')
+os.environ.pop("OPENROUTER_API_KEY", None)
+replies[:] = [quota_429(), quota_429()]; n = len(seen)
+try: asyncio.run(llm.complete_json("s", "p", "review", schema)); print("FAIL")
+except llm.QuotaUsedUp as e: assert "daily quota" in str(e) and "10 hours" in str(e) and len(seen) == n + 2, (str(e), len(seen) - n)
+os.environ["OPENROUTER_API_KEY"] = "or-key"
+print("OK  daily quota used up -> one try per model, then a clear QuotaUsedUp")
 os.environ.pop("OPENROUTER_API_KEY")
 replies[:] = [httpx.Response(404, text="gone"), ok_g("{}")]
 assert asyncio.run(llm.complete_json("s", "p", "review", schema)) == "{}" and "gemini-3.5-flash:" in str(seen[-1].url)

@@ -194,6 +194,9 @@ async def _review_batch(facts: list[Fact], sources: dict, limit: asyncio.Semapho
                 break
             except llm.NoKey:
                 raise
+            except llm.QuotaUsedUp as e:
+                log.warning("reviewer: %d facts not reviewed: %s", len(facts), e)
+                break  # no point waiting; these facts are flagged for the lecturer
             except (RuntimeError, ValidationError, ValueError) as e:
                 log.warning("reviewer: %d facts, try %d failed: %s", len(facts), attempt, str(e)[:200])
                 if attempt == 1:

@@ -187,8 +187,8 @@ async def _call_gemini(prompt: str) -> str:
     batches carry on, as with an OpenRouter error."""
     try:
         return await llm.complete_json(SYSTEM, prompt, "extraction", RESPONSE_SCHEMA)
-    except llm.NoKey:
-        raise
+    except (llm.NoKey, llm.QuotaUsedUp):
+        raise  # retrying will not help, so the lecture fails at once with the reason
     except RuntimeError as e:
         raise ValueError(str(e)) from None
 

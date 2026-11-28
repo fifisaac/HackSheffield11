@@ -30,6 +30,19 @@ class NoKey(RuntimeError):
     """No model key is configured at all."""
 
 
+class QuotaUsedUp(RuntimeError):
+    """Every Gemini model has used its free daily quota. Retrying will not help until it resets."""
+
+
+class _DailyQuota(ValueError):
+    def __init__(self, model: str, seconds: float):
+        super().__init__(f"{model}: daily free quota used up")
+        self.model, self.seconds = model, seconds
+
+
+LONG_WAIT = 300  # a 429 asking us to wait longer than this is a daily quota, not a busy minute
+
+
 def configured() -> bool:
     return bool(_key("OPENROUTER_API_KEY") or _key("GEMINI_API_KEY"))
 
@@ -54,12 +67,22 @@ async def complete_json(system: str, prompt: str, name: str, schema: dict) -> st
                 return await _openrouter(client, system, prompt, name, schema)
             except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
                 problems.append(f"OpenRouter: {e}")
+        quota: list[_DailyQuota] = []
         if _key("GEMINI_API_KEY"):
             for model in _gemini_models():
                 try:
                     return await _gemini(client, model, system, prompt, schema)
+                except _DailyQuota as e:
+                    quota.append(e)
                 except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
                     problems.append(f"{model}: {e}")
+    if quota and not problems:
+        hours = max(q.seconds for q in quota) / 3600
+        raise QuotaUsedUp(
+            f"Gemini's free daily quota is used up ({', '.join(q.model for q in quota)}); it resets in about "
+            f"{hours:.0f} hours. Set OPENROUTER_API_KEY, or a GEMINI_API_KEY from another project, in .env"
+        )
+    problems += [str(q) for q in quota]
     raise RuntimeError("No model answered (" + "; ".join(p[:160] for p in problems) + ")")
 
 
@@ -89,6 +112,8 @@ async def _gemini(client: httpx.AsyncClient, model: str, system: str, prompt: st
     headers = {"x-goog-api-key": _key("GEMINI_API_KEY")}
     for attempt in range(len(WAITS) + 1):
         r = await client.post(GEMINI_URL.format(model=model), json=body, headers=headers)
+        if r.status_code == 429 and (m := _RETRY_DELAY.search(r.text)) and float(m.group(1)) > LONG_WAIT:
+            raise _DailyQuota(model, float(m.group(1)))  # waiting hours will not help this call
         if r.status_code in (429, 503) and attempt < len(WAITS):
             await asyncio.sleep(_wait_for(r.text, WAITS[attempt]))
             continue
