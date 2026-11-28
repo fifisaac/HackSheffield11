@@ -1,7 +1,7 @@
 """Live check-ins, lecturer side (B8). See contracts/CONTRACTS.md, "Live check-ins".
 
 Every route checks the lecture is the caller's own (404 otherwise, as for every lecture route).
-The live socket that feeds the timing agent from speech comes in a separate change.
+The live socket (routes/live_socket.py) is told when a poll opens or stops here.
 """
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -66,6 +66,7 @@ async def ask(lecture_id: str, suggestion_id: str, body: AskIn | None = Body(def
     if poll is None:
         raise HTTPException(409, "A poll is already open")
     db.add_decision(decision)
+    await live.push(lecture_id, {"type": "poll_opened", "poll": poll.model_dump()})
     return poll
 
 
@@ -94,6 +95,7 @@ async def ask_now(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.P
     if poll is None:
         raise HTTPException(409, "A poll is already open")
     db.add_decision(decision)
+    await live.push(lecture_id, {"type": "poll_opened", "poll": poll.model_dump()})
     return poll
 
 
@@ -106,6 +108,7 @@ async def stop(poll_id: str, user: m.User = Depends(lecturer_user)) -> m.Poll:
     stopped = live.stop(poll)
     if stopped is None:
         raise HTTPException(409, "That poll is already closed")
+    await live.push(poll.lecture_id, {"type": "poll_results", "result": live.stats(stopped).model_dump()})
     return stopped
 
 
