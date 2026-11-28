@@ -1,5 +1,373 @@
+import { useMemo, useRef, useState } from "react";
+import type { ItemProgress, StudentGame } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
+import SourceNote from "../SourceNote";
 
-export default function Crossword({ game }: GameProps) {
-  return <p>{game.title} (C3)</p>;
+// Three tries per word: "not quite", then a hint, then the answer and source.
+// Whole words are checked. Solved and revealed words look different. No timer, lives or penalty.
+
+type Direction = "across" | "down";
+type Word = { itemId: string; number: number; direction: Direction; prompt: string; cells: string[] };
+type Layout = {
+  rows: number;
+  cols: number;
+  numbers: Map<string, number>; // cell key -> clue number shown in the corner
+  wordsAt: Map<string, Word[]>; // cell key -> words through that cell
+  words: Word[];
+};
+
+const keyOf = (row: number, col: number) => `${row},${col}`;
+
+function buildLayout(game: StudentGame): Layout {
+  const numbers = new Map<string, number>();
+  const wordsAt = new Map<string, Word[]>();
+  const words: Word[] = [];
+  let rows = 0;
+  let cols = 0;
+  for (const item of game.items) {
+    const slot = item.grid;
+    if (!slot) continue;
+    const cells: string[] = [];
+    for (let i = 0; i < slot.length; i++) {
+      const row = slot.row + (slot.direction === "down" ? i : 0);
+      const col = slot.col + (slot.direction === "across" ? i : 0);
+      cells.push(keyOf(row, col));
+      rows = Math.max(rows, row + 1);
+      cols = Math.max(cols, col + 1);
+    }
+    const word = { itemId: item.id, number: slot.number, direction: slot.direction, prompt: item.prompt, cells };
+    words.push(word);
+    numbers.set(cells[0], slot.number);
+    for (const cell of cells) wordsAt.set(cell, [...(wordsAt.get(cell) ?? []), word]);
+  }
+  words.sort((a, b) => a.number - b.number);
+  return { rows, cols, numbers, wordsAt, words };
+}
+
+type Status = "open" | "solved" | "revealed";
+
+function statusOf(p: ItemProgress | undefined): Status {
+  if (!p) return "open";
+  if (p.result.correct) return "solved";
+  if (p.result.answer !== null || p.result.tries_left === 0) return "revealed";
+  return "open";
+}
+
+export default function Crossword({ game, progress, onAnswer }: GameProps) {
+  const layout = useMemo(() => buildLayout(game), [game]);
+  const results = new Map(progress.map((p) => [p.item_id, p]));
+
+  // Letters fixed by finished words. These win over anything typed.
+  const fixed = new Map<string, { letter: string; status: Status }>();
+  for (const word of layout.words) {
+    const p = results.get(word.itemId);
+    const status = statusOf(p);
+    if (status === "open" || !p) continue;
+    const letters = (status === "solved" ? p.last_response : (p.result.answer ?? "")).trim().toUpperCase();
+    word.cells.forEach((cell, i) => {
+      const already = fixed.get(cell);
+      // A cell in both a solved and a revealed word shows as solved.
+      if (!already || (already.status === "revealed" && status === "solved")) {
+        fixed.set(cell, { letter: letters[i] ?? "", status });
+      }
+    });
+  }
+
+  // What the student has typed, starting from their last try on unfinished words.
+  const [typed, setTyped] = useState<Map<string, string>>(() => {
+    const start = new Map<string, string>();
+    for (const word of layout.words) {
+      const p = results.get(word.itemId);
+      if (!p || statusOf(p) !== "open") continue;
+      const letters = p.last_response.trim().toUpperCase();
+      word.cells.forEach((cell, i) => letters[i] && start.set(cell, letters[i]));
+    }
+    return start;
+  });
+
+  const firstOpen = layout.words.find((w) => statusOf(results.get(w.itemId)) === "open") ?? layout.words[0];
+  const [active, setActive] = useState<{ itemId: string; index: number } | null>(
+    firstOpen ? { itemId: firstOpen.itemId, index: 0 } : null,
+  );
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(false);
+
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+
+  const activeWord = layout.words.find((w) => w.itemId === active?.itemId) ?? null;
+  const activeCell = activeWord && active ? activeWord.cells[active.index] : null;
+
+  if (layout.words.length === 0) return <p className="text-slate-500">This game has no words.</p>;
+
+  const letterAt = (cell: string) => fixed.get(cell)?.letter ?? typed.get(cell) ?? "";
+
+  // Focus moves straight away, so fast typing lands in the right square.
+  function select(itemId: string, index: number) {
+    const cell = layout.words.find((w) => w.itemId === itemId)?.cells[index];
+    if (cell) inputs.current.get(cell)?.focus();
+    setError(false);
+    setActive({ itemId, index });
+  }
+
+  function selectCell(cell: string, preferred?: Direction) {
+    const words = layout.wordsAt.get(cell) ?? [];
+    const word =
+      words.find((w) => w.direction === preferred) ??
+      words.find((w) => w.itemId === active?.itemId) ??
+      words[0];
+    if (word) select(word.itemId, word.cells.indexOf(cell));
+  }
+
+  function onCellClick(cell: string) {
+    const words = layout.wordsAt.get(cell) ?? [];
+    // Clicking the active cell again swaps between across and down.
+    if (cell === activeCell && words.length > 1 && activeWord) {
+      const other = words.find((w) => w.itemId !== activeWord.itemId)!;
+      select(other.itemId, other.cells.indexOf(cell));
+    } else if (cell !== activeCell) {
+      selectCell(cell, activeWord?.direction);
+    }
+  }
+
+  // Index of a cell in the active word, so steps count from where the student typed.
+  function indexIn(cell: string): number {
+    const i = activeWord ? activeWord.cells.indexOf(cell) : -1;
+    return i === -1 ? (active?.index ?? 0) : i;
+  }
+
+  function step(cell: string, by: number) {
+    if (!activeWord) return;
+    const index = Math.min(activeWord.cells.length - 1, Math.max(0, indexIn(cell) + by));
+    select(activeWord.itemId, index);
+  }
+
+  // Usually one letter. Several at once (paste, some phone keyboards) fill the following squares.
+  function typeLetters(cell: string, letters: string) {
+    if (!activeWord) return;
+    const start = indexIn(cell);
+    const cells = activeWord.cells.slice(start, start + letters.length);
+    setTyped((prev) => {
+      const next = new Map(prev);
+      cells.forEach((c, i) => !fixed.has(c) && next.set(c, letters[i].toUpperCase()));
+      return next;
+    });
+    step(cell, cells.length);
+  }
+
+  function erase(cell: string) {
+    if (!fixed.has(cell) && typed.get(cell)) {
+      setTyped((prev) => {
+        const next = new Map(prev);
+        next.delete(cell);
+        return next;
+      });
+    } else {
+      step(cell, -1);
+      const before = activeWord ? activeWord.cells[Math.max(0, indexIn(cell) - 1)] : null;
+      if (before && !fixed.has(before)) {
+        setTyped((prev) => {
+          const next = new Map(prev);
+          next.delete(before);
+          return next;
+        });
+      }
+    }
+  }
+
+  function move(cell: string, dRow: number, dCol: number) {
+    const [row, col] = cell.split(",").map(Number);
+    for (let r = row + dRow, c = col + dCol; r >= 0 && c >= 0 && r < layout.rows && c < layout.cols; r += dRow, c += dCol) {
+      if (layout.wordsAt.has(keyOf(r, c))) return selectCell(keyOf(r, c), dRow === 0 ? "across" : "down");
+    }
+  }
+
+  function onKeyDown(cell: string, e: React.KeyboardEvent<HTMLInputElement>) {
+    const moves: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    };
+    if (moves[e.key]) {
+      e.preventDefault();
+      move(cell, ...moves[e.key]);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      erase(cell);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      check();
+    }
+  }
+
+  const activeStatus = activeWord ? statusOf(results.get(activeWord.itemId)) : "open";
+  const activeLetters = activeWord ? activeWord.cells.map(letterAt) : [];
+  const complete = activeLetters.every((l) => l !== "");
+
+  async function check() {
+    if (!activeWord || activeStatus !== "open" || !complete || sending) return;
+    setSending(true);
+    setError(false);
+    try {
+      await onAnswer(activeWord.itemId, activeLetters.join(""));
+    } catch {
+      setError(true);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const solved = layout.words.filter((w) => statusOf(results.get(w.itemId)) === "solved").length;
+  const revealed = layout.words.filter((w) => statusOf(results.get(w.itemId)) === "revealed").length;
+  const allDone = solved + revealed === layout.words.length;
+
+  return (
+    <div className="space-y-3">
+      <div
+        className="grid gap-px"
+        style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
+        role="grid"
+        aria-label="Crossword grid"
+      >
+        {Array.from({ length: layout.rows * layout.cols }, (_, i) => {
+          const row = Math.floor(i / layout.cols);
+          const col = i % layout.cols;
+          const cell = keyOf(row, col);
+          if (!layout.wordsAt.has(cell)) return <div key={cell} aria-hidden />;
+          const lock = fixed.get(cell);
+          const inActive = activeWord?.cells.includes(cell);
+          const isActive = cell === activeCell;
+          const words = layout.wordsAt.get(cell)!;
+          const look =
+            lock?.status === "solved"
+              ? "border-emerald-500 bg-emerald-50 text-emerald-900"
+              : lock?.status === "revealed"
+                ? "border-dashed border-amber-500 bg-amber-50 italic text-amber-900"
+                : isActive
+                  ? "border-slate-900 bg-sky-100"
+                  : inActive
+                    ? "border-slate-400 bg-sky-50"
+                    : "border-slate-400 bg-white";
+          const label = words
+            .map((w) => `${w.number} ${w.direction}, letter ${w.cells.indexOf(cell) + 1} of ${w.cells.length}`)
+            .join("; ");
+          return (
+            <div key={cell} className="relative aspect-square">
+              {layout.numbers.has(cell) && (
+                <span className="pointer-events-none absolute left-0.5 top-0 text-[0.5rem] leading-none text-slate-500">
+                  {layout.numbers.get(cell)}
+                </span>
+              )}
+              <input
+                ref={(el) => {
+                  if (el) inputs.current.set(cell, el);
+                  else inputs.current.delete(cell);
+                }}
+                value={letterAt(cell)}
+                readOnly={!!lock}
+                                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                aria-label={`${label}${lock ? `, ${lock.status}` : ""}`}
+                onClick={() => onCellClick(cell)}
+                onFocus={(e) => {
+                  e.target.select(); // typing replaces the letter
+                  if (!inActive) selectCell(cell, activeWord?.direction);
+                }}
+                onKeyDown={(e) => onKeyDown(cell, e)}
+                onChange={(e) => {
+                  // The box may already hold a letter: keep what was just typed, not the old one.
+                  const old = letterAt(cell);
+                  let letters = e.target.value.replace(/[^a-z]/gi, "");
+                  if (old && letters.length === 2 && letters.toUpperCase().startsWith(old)) letters = letters.slice(1);
+                  if (letters) typeLetters(cell, letters);
+                }}
+                className={`h-full w-full rounded-none border p-0 text-center text-[0.7rem] font-semibold uppercase caret-transparent outline-none sm:text-xs ${look}`}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {activeWord && (
+        <div className="rounded border border-slate-200 p-2" aria-live="polite">
+          <p className="text-slate-900">
+            <span className="font-semibold">
+              {activeWord.number} {activeWord.direction}
+            </span>{" "}
+            {activeWord.prompt} ({activeWord.cells.length})
+          </p>
+          <Feedback progress={results.get(activeWord.itemId)} />
+          {activeStatus === "open" && (
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={check}
+                disabled={!complete || sending}
+                className="rounded border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
+              >
+                {sending ? "Checking…" : "Check word"}
+              </button>
+              {!complete && <span className="text-xs text-slate-500">Fill every square first.</span>}
+            </div>
+          )}
+          {error && <p className="mt-1 text-xs text-rose-700">That word did not send. Try again.</p>}
+        </div>
+      )}
+
+      {allDone && (
+        <p className="text-slate-900">
+          All done: {solved} solved{revealed > 0 && `, ${revealed} shown`}.
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        {(["across", "down"] as const).map((direction) => (
+          <section key={direction}>
+            <h3 className="mb-1 font-semibold capitalize text-slate-900">{direction}</h3>
+            <ol className="space-y-1">
+              {layout.words
+                .filter((w) => w.direction === direction)
+                .map((w) => {
+                  const status = statusOf(results.get(w.itemId));
+                  return (
+                    <li key={w.itemId}>
+                      <button
+                        type="button"
+                        onClick={() => select(w.itemId, 0)}
+                        className={`w-full text-left hover:text-slate-900 ${w.itemId === activeWord?.itemId ? "font-medium text-slate-900" : ""} ${status !== "open" ? "text-slate-400" : ""}`}
+                      >
+                        <span className="font-semibold">{w.number}</span> {w.prompt}
+                        {status === "solved" && <span className="text-emerald-700"> ✓</span>}
+                        {status === "revealed" && <span className="text-amber-700"> (shown)</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+            </ol>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Feedback({ progress }: { progress: ItemProgress | undefined }) {
+  if (!progress) return null;
+  const { result } = progress;
+  const status = statusOf(progress);
+  if (status === "solved") return <p className="mt-1 text-emerald-700">✓ Solved.</p>;
+  if (status === "revealed") {
+    return (
+      <div className="mt-1">
+        <p className="text-amber-800">
+          The answer is <span className="font-semibold">{result.answer}</span>.
+        </p>
+        {result.explanation && <p className="mt-1">{result.explanation}</p>}
+        {result.source && <SourceNote source={result.source} />}
+      </div>
+    );
+  }
+  if (result.hint) return <p className="mt-1 text-slate-700">Hint: {result.hint}</p>;
+  return <p className="mt-1 text-slate-700">Not quite. Try again.</p>;
 }
