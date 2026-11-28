@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+pydantic>=2
+python-multipart
+python-dotenv
+google-genai
+httpx
+pypdf

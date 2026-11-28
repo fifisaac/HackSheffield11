@@ -12,7 +12,7 @@ Hackathon build by four people, each working with their own agent. A working dem
 
 ## Stack
 
-React, TypeScript, Vite, Tailwind. Python, FastAPI, SQLite. Gemini (`google-genai`), ElevenLabs, `pypdf`. No agent framework. Ask before adding any other dependency.
+React, TypeScript, Vite, Tailwind. Python, FastAPI, SQLite. Gemini (`google-genai`), ElevenLabs (its REST API through `httpx`; the SDK fails to install on long Windows paths), `pypdf`. No agent framework. Ask before adding any other dependency.
 
 ## Who owns what
 
