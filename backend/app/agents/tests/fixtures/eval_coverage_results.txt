@@ -1,0 +1,47 @@
+embedding thresholds tuned on the sample deck: cover >= 0.88, on topic >= 0.7
+
+37 sentences, 28 fact mentions, 7 off-topic
+
+method      precision  recall    F1 topic acc wrongly off missed off ms/decision calls
+words            1.00    0.39  0.56      0.95           1          1           0     0
+embeddings       1.00    0.89  0.94      0.95           0          2        1128    37
+llm              1.00    0.96  0.98      1.00           0          0        1183    30
+
+Per sentence (gold | words | embeddings | llm):
+  L3_f1              | L3_f1              | L3_f1              | L3_f1              | So a block is just a chunk of code you mark off, n
+  L3_f2              | -                  | L3_f2              | L3_f2              | Anything you declare inside that chunk is only vis
+  L3_f4              | L3_f4              | L3_f4              | L3_f4              | On its own a name doesn't carry any meaning, it's 
+  L3_f6              | L3_f6              | L3_f6              | L3_f6              | Remember, scope is about where in the source text 
+  L3_f8              | -                  | L3_f8              | L3_f8              | Binding is really just linking some property to a 
+  L3_f9              | L3_f9              | L3_f9              | L3_f9              | And the point in the software's life when that lin
+  L3_f10             | -                  | L3_f10             | L3_f10             | That link can be set up at very different points: 
+  L3_f13             | -                  | L3_f13             | L3_f13             | If you hand back the address of a local variable, 
+  L3_f15             | L3_f15             | L3_f15             | L3_f15             | Think of the environment as a lookup table: give i
+  -                  | -                  | -                  | -                  | Let's look at a couple of examples of that on the 
+  - OFF              | - OFF              | -                  | - OFF              | Quick reminder that this week's lab sheet is up on
+  - OFF              | - OFF              | - OFF              | - OFF              | I spent most of the weekend trying to fix my bike,
+  L8_f1              | L8_f1              | L8_f1,L8_f2        | L8_f1,L8_f2        | When you write counter plus plus, the machine actu
+  L8_f2              | -                  | -                  | L8_f2              | So that innocent-looking increment isn't one indiv
+  L8_f4              | -                  | L8_f4              | L8_f4              | Keep slow stuff like reading files and parsing out
+  L8_f5              | L8_f5              | L8_f5              | L8_f5              | A deadlock is when threads are stuck waiting on ea
+  L8_f7              | -                  | L8_f7,L8_f8        | L8_f6,L8_f7        | If you knock out even one of those four conditions
+  L8_f9              | L8_f9              | L8_f9              | L8_f9              | With synchronous channels the sender just waits th
+  L8_f11,L8_f12      | -                  | L8_f11,L8_f12      | L8_f11             | OS threads are actually pretty heavy, each one res
+  L8_f13             | -                  | L8_f13             | L8_f13             | CPython has this one big lock so only one thread r
+  L8_f14             | -                  | -                  | L8_f14             | Which means if your work is pure number crunching,
+  -                  | - OFF              | -                  | -                  | Let's compare a couple of these side by side befor
+  - OFF              | - OFF              | - OFF              | - OFF              | The coursework deadline has moved to Friday the fi
+  - OFF              | -                  | - OFF              | - OFF              | My neighbour's dog barked all night, so forgive me
+  L9_f1              | L9_f1              | L9_f1              | L9_f1              | The stack is fast and predictable: last in, first 
+  L9_f3              | L9_f3              | L9_f3              | L9_f3              | A dangling pointer is when you keep using a pointe
+  L9_f4              | L9_f4              | L9_f4              | L9_f4              | And a leak is memory you grabbed, lost every refer
+  L9_f8              | -                  | L9_f8              | L9_f8              | With reference counting, the moment nothing points
+  L9_f9              | -                  | L9_f9              | L9_f9              | Mark and sweep starts from the roots, the stack fr
+  L9_f12             | -                  | L9_f12             | L9_f12             | The whole idea behind splitting the heap into gene
+  L9_f13             | -                  | L9_f13             | L9_f13             | Tracing collectors need a lot of spare memory, som
+  L9_f19             | -                  | -                  | L9_f19             | Reference counting has a blind spot: if two object
+  L9_f21             | -                  | L9_f21             | L9_f21             | And with plain manual memory management in C you'r
+  -                  | -                  | -                  | -                  | OK, let's go through that step by step with a pict
+  - OFF              | - OFF              | - OFF              | - OFF              | Exam questions will be similar to last year's pape
+  - OFF              | - OFF              | -                  | - OFF              | When I was an intern we once took down the whole o
+  - OFF              | - OFF              | - OFF              | - OFF              | Anyway, my cat has decided my keyboard is the warm
