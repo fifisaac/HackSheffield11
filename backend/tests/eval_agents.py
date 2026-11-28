@@ -6,6 +6,7 @@ Run from the repo root:
   .venv\Scripts\python backend/tests/eval_agents.py --prompt FILE        current prompt vs a trial prompt
   .venv\Scripts\python backend/tests/eval_agents.py --review             also run the reviewer (pass/flag/reject)
   .venv\Scripts\python backend/tests/eval_agents.py --decks 3,8          choose decks by lecture number
+  .venv\Scripts\python backend/tests/eval_agents.py --repeat 3          3 runs per deck, averaged
   .venv\Scripts\python backend/tests/eval_agents.py --fake               sample agents: no model calls, free
 
 Per deck: parse -> extract -> (review) -> our quote check -> our router and builders, offline (no app database).
@@ -106,50 +107,84 @@ def score(slides, facts, bad_quotes, reviewed, games, seconds) -> dict:
     }
 
 
-# ---------- Report ----------
+# ---------- Repeats and report ----------
 
 GAME_SHORT = {"crossword": "X", "odd_one_out": "O", "sequence": "S", "true_false": "T"}
+NUMBERS = ["slides", "facts", "definitions", "fit_crossword", "placed", "claims", "bad_quotes",
+           "repeated_terms", "symbol_terms"]
 HIGHER_IS_BETTER = {"definitions": True, "fit_crossword": True, "placed": True, "facts": True,
                     "bad_quotes": False, "repeated_terms": False, "symbol_terms": False}
 
 
-def cell(r: dict, key: str) -> str:
-    if "error" in r:
+def aggregate(runs: list[dict]) -> dict:
+    """Several runs of one deck and prompt: the mean and range of each measure, in how many runs a
+    crossword was built, and the games built in at least half of the runs. Every run is kept too."""
+    ok = [r for r in runs if "error" not in r]
+    errors = [r["error"] for r in runs if "error" in r]
+    if not ok:
+        return {"error": errors[0], "runs": len(runs), "ok": 0, "errors": errors, "each": runs}
+    games = Counter(g for r in ok for g in r["games"])
+    reviewed = [r["reviewer"] for r in ok if r["reviewer"] is not None]
+    return {
+        "runs": len(runs), "ok": len(ok), "errors": errors,
+        "mean": {k: sum(r[k] for r in ok) / len(ok) for k in NUMBERS},
+        "min": {k: min(r[k] for r in ok) for k in NUMBERS},
+        "max": {k: max(r[k] for r in ok) for k in NUMBERS},
+        "crossword_built": sum("crossword" in r["games"] for r in ok),
+        "games": sorted(g for g, n in games.items() if n * 2 >= len(ok)),
+        "reviewer": ({v: sum(r.get(v, 0) for r in reviewed) / len(reviewed) for v in ("pass", "flag", "reject")}
+                     if reviewed else None),
+        "each": runs,
+    }
+
+
+def number(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else f"{x:.1f}"
+
+
+def cell(a: dict, key: str) -> str:
+    if "error" in a:
         return "error"
     if key == "games":
-        return "".join(GAME_SHORT[g] for g in r["games"]) or "-"
+        return "".join(GAME_SHORT[g] for g in a["games"]) or "-"
+    if key == "built":
+        return f"{a['crossword_built']}/{a['ok']}"
     if key == "reviewer":
-        v = r["reviewer"]
-        return f"{v.get('pass', 0)}/{v.get('flag', 0)}/{v.get('reject', 0)}" if v is not None else "-"
-    return str(r[key])
+        v = a["reviewer"]
+        return "/".join(number(v[k]) for k in ("pass", "flag", "reject")) if v is not None else "-"
+    low, high = a["min"][key], a["max"][key]
+    return number(a["mean"][key]) + ("" if low == high else f" ({low}-{high})")
 
 
-def report(results: dict, labels: list[str]) -> None:
+def report(results: dict, labels: list[str], repeat: int) -> None:
     cols = [("slides", "slides"), ("facts", "facts"), ("definitions", "defs"), ("fit_crossword", "fit"),
-            ("placed", "placed"), ("games", "games"), ("claims", "claims"), ("bad_quotes", "badQ"),
-            ("repeated_terms", "repeat"), ("symbol_terms", "symbol"), ("reviewer", "pass/flag/rej")]
+            ("placed", "placed"), ("built", "X built"), ("games", "games"), ("claims", "claims"),
+            ("bad_quotes", "badQ"), ("repeated_terms", "repeat"), ("symbol_terms", "symbol"),
+            ("reviewer", "pass/flag/rej")]
     print()
-    print("games: X crossword, O odd one out, S put in order, T true or false.  badQ: quotes not on their slide")
+    print("games: X crossword, O odd one out, S put in order, T true or false (built in at least half the runs).")
+    print("badQ: quotes not on their slide.  X built: runs where a crossword was built."
+          + (f"  Numbers are means over {repeat} runs, (low-high) where runs differed." if repeat > 1 else ""))
     rows = [(deck[:22], [" → ".join(cell(runs[l], key) for l in labels) for key, _ in cols])
             for deck, runs in results.items()]
     widths = [max([len(h)] + [len(r[1][i]) for r in rows]) + 2 for i, (_, h) in enumerate(cols)]
     print(f"{'deck':22}" + "".join(f"{h:>{w}}" for (_, h), w in zip(cols, widths)))
     for (deck, cells), runs in zip(rows, results.values()):
         for l in labels:
-            if "error" in runs[l]:
-                print(f"{deck:22}  {l}: {runs[l]['error']}")
+            for e in runs[l].get("errors", []):
+                print(f"{deck:22}  {l}: failed run: {e}")
         print(f"{deck:22}" + "".join(f"{c:>{w}}" for c, w in zip(cells, widths)))
     ok = {l: [runs[l] for runs in results.values() if "error" not in runs[l]] for l in labels}
     print()
     for key, better_up in HIGHER_IS_BETTER.items():
-        totals = [sum(r[key] for r in ok[l]) for l in labels]
+        totals = [round(sum(a["mean"][key] for a in ok[l]), 1) for l in labels]
         verdict = ""
         if len(labels) == 2 and totals[0] != totals[1]:
             verdict = "better" if (totals[1] > totals[0]) == better_up else "WORSE"
-        print(f"  total {key:15} {' → '.join(map(str, totals)):>12}  {verdict}")
+        print(f"  total {key:15} {' → '.join(map(number, totals)):>14}  {verdict}")
     for l in labels:
-        built = sum("crossword" in r["games"] for r in ok[l])
-        print(f"  {l}: crossword built for {built} of {len(ok[l])} decks")
+        built = sum(a["crossword_built"] for a in ok[l])
+        print(f"  {l}: crossword built in {built} of {sum(a['ok'] for a in ok[l])} runs")
 
 
 async def main(argv: list[str] | None = None) -> dict:
@@ -157,27 +192,32 @@ async def main(argv: list[str] | None = None) -> dict:
     ap.add_argument("--decks", default=",".join(map(str, DEFAULT_DECKS)), help="lecture numbers, e.g. 3,8")
     ap.add_argument("--prompt", help="a file with a trial extractor prompt, compared with the current one")
     ap.add_argument("--review", action="store_true", help="also run the reviewer agent")
+    ap.add_argument("--repeat", type=int, default=1, help="runs per deck and prompt, averaged (model output varies)")
     ap.add_argument("--fake", action="store_true", help="sample agents: no model calls")
     ap.add_argument("--no-save", action="store_true", help="do not write a results file")
     args = ap.parse_args(argv)
+    if args.repeat < 1:
+        ap.error("--repeat must be at least 1")
 
     agents = agents_for(args.fake)
     trial = Path(args.prompt).read_text(encoding="utf-8") if args.prompt else None
     labels = ["current"] + (["trial"] if trial else [])
     results: dict[str, dict] = {}
-    for number in [int(n) for n in args.decks.split(",") if n.strip()]:
-        path = find_deck(number)
+    for n in [int(n) for n in args.decks.split(",") if n.strip()]:
+        path = find_deck(n)
         if path is None or path.suffix.lower() != ".pdf":
-            print(f"Lecture {number}: skipped ({'no such deck' if path is None else 'not a PDF: ' + path.name})")
+            print(f"Lecture {n}: skipped ({'no such deck' if path is None else 'not a PDF: ' + path.name})")
             continue
         deck = path.stem.split(" - ", 1)[-1]
-        print(f"Lecture {number}: {deck} ...", flush=True)
         pdf = path.read_bytes()
-        results[f"{number} {deck}"] = {
-            label: await run_once(pdf, deck, agents, None if label == "current" else trial, args.review)
-            for label in labels
-        }
-    report(results, labels)
+        runs: dict[str, list[dict]] = {label: [] for label in labels}
+        for i in range(args.repeat):
+            print(f"Lecture {n}: {deck}" + (f", run {i + 1} of {args.repeat}" if args.repeat > 1 else "") + " ...",
+                  flush=True)
+            for label in labels:  # alternate prompts, so a slow or busy spell affects both alike
+                runs[label].append(await run_once(pdf, deck, agents, None if label == "current" else trial, args.review))
+        results[f"{n} {deck}"] = {label: aggregate(runs[label]) for label in labels}
+    report(results, labels, args.repeat)
     if not args.no_save and results:
         RESULTS_DIR.mkdir(exist_ok=True)
         out = RESULTS_DIR / f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}{'-fake' if args.fake else ''}.json"
