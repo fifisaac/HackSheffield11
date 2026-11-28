@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
 import type { Approval, Fact } from "../shared/contracts";
 import { buildGames, decideFact, loadMaterial, type Material } from "./facts";
+import { withRetry } from "./lectures";
 
 const TYPE_LABEL: Record<Fact["type"], string> = {
   definition: "Definition",
@@ -24,7 +25,13 @@ export default function ApprovalPage() {
   const [building, setBuilding] = useState(false);
 
   useEffect(() => {
-    loadMaterial(lectureId).then(setMaterial, () => setError("Could not load the facts. Reload the page to try again."));
+    // Ignore a load that finishes after the page has moved on, and retry a dropped connection.
+    let current = true;
+    withRetry(() => loadMaterial(lectureId)).then(
+      (loaded) => { if (current) { setMaterial(loaded); setError(""); } },
+      () => { if (current) setError("Could not load the facts. Reload the page to try again."); },
+    );
+    return () => { current = false; };
   }, [lectureId]);
 
   async function decide(fact: Fact, approval: Approval, data?: Fact["data"]) {

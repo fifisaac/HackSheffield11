@@ -3,6 +3,27 @@ import { USE_SAMPLES } from "../login/auth";
 import { api } from "../shared/api";
 import type { Event as PipelineEvent, Lecture, Stage } from "../shared/contracts";
 
+/**
+ * Tries a load again after a short wait. A connection dropped just after leaving the
+ * progress page should not show the lecturer an error when a second try would work.
+ */
+export async function withRetry<T>(load: () => Promise<T>, tries = 3, waitMs = 700): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await load();
+    } catch (e) {
+      if (attempt >= tries) throw e;
+      await new Promise((r) => window.setTimeout(r, waitMs * attempt));
+    }
+  }
+}
+
+/** This lecturer's lectures, newest first. */
+export async function listLectures(): Promise<Lecture[]> {
+  if (USE_SAMPLES) return [{ id: sample.id, title: sample.title, stage: "ready" }];
+  return api<Lecture[]>("/lectures");
+}
+
 export async function uploadLecture(file: File, title: string): Promise<Lecture> {
   if (USE_SAMPLES) return { id: sample.id, title, stage: "uploaded" };
   const body = new FormData();

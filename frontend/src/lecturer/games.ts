@@ -2,7 +2,7 @@ import sampleFacts from "../../../contracts/samples/facts.json";
 import sampleGames from "../../../contracts/samples/games.json";
 import { USE_SAMPLES } from "../login/auth";
 import { api } from "../shared/api";
-import type { AnswerOut, Fact, Game, Source } from "../shared/contracts";
+import type { AnswerOut, Event as PipelineEvent, Fact, Game, Source } from "../shared/contracts";
 
 export async function loadGames(lectureId: string): Promise<Game[]> {
   // The sample games start released. Start them hidden so release can be tried.
@@ -13,6 +13,39 @@ export async function loadGames(lectureId: string): Promise<Game[]> {
 export async function loadSources(lectureId: string): Promise<Map<string, Source>> {
   const facts = USE_SAMPLES ? (sampleFacts as Fact[]) : await api<Fact[]>(`/lectures/${lectureId}/facts`);
   return new Map(facts.map((f) => [f.id, f.source]));
+}
+
+/**
+ * Why games were left out of the latest build, from the lecture's log: the router's
+ * "Skipped crossword: needs 5 definitions ..." and any builder failures. The log stream
+ * closes by itself once a lecture is ready; a timeout stops it waiting otherwise.
+ */
+export function loadBuildNotes(lectureId: string): Promise<string[]> {
+  if (USE_SAMPLES) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const events: PipelineEvent[] = [];
+    const source = new EventSource(`/api/lectures/${lectureId}/events`);
+    const finish = () => {
+      source.close();
+      window.clearTimeout(timer);
+      resolve(buildNotes(events));
+    };
+    const timer = window.setTimeout(finish, 4000);
+    source.onmessage = (message) => events.push(JSON.parse(message.data) as PipelineEvent);
+    source.onerror = finish; // the stream ends after the last event
+  });
+}
+
+function buildNotes(events: PipelineEvent[]): string[] {
+  let start = -1; // the latest build only: a rebuild logs its own skips
+  events.forEach((e, i) => { if (e.agent === "system" && e.message.startsWith("Building games")) start = i; });
+  if (start < 0) return [];
+  return events
+    .slice(start + 1)
+    .filter((e) =>
+      (e.agent === "router" && e.message.startsWith("Skipped ")) ||
+      (e.agent === "builder" && /^(Could not build|Dropped) /.test(e.message)))
+    .map((e) => e.message.replace(/^Skipped ([^:]+): /, (_, game: string) => `No ${game}: `));
 }
 
 export async function setReleased(game: Game, released: boolean): Promise<Game> {
