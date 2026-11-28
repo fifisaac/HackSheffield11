@@ -1,10 +1,11 @@
 r"""Testing tool, not part of the app (T2). Checks that the model key and the ElevenLabs key in .env work:
-one structured JSON call through app/agents/llm.py (OpenRouter if OPENROUTER_API_KEY is set, else Gemini,
-exactly as the extractor and reviewer do) and one ElevenLabs transcription. Also prints the limits.
+the real extractor on a test slide (its own route: OpenRouter if that key is set, with no fallback), one
+structured JSON call through app/agents/llm.py as the reviewer does (OpenRouter, then Gemini) and one
+ElevenLabs transcription. Also prints the limits.
 
 Run from the repo root:  .venv\Scripts\python backend/tests/check_keys.py [optional-audio-file]
 With no audio file, the test sentence is spoken by Windows' built-in speech (or ElevenLabs as a fallback).
-Cost of one run: 1 model call and a few seconds of transcription.
+Cost of one run: 2 model calls and a few seconds of transcription.
 Keys are read from .env and are never printed.
 """
 
@@ -105,8 +106,42 @@ def openrouter_limits() -> None:
               f" {b.get('reset_interval', '')}, resets {b.get('resets_at', '')}")
 
 
+def extractor_route() -> str:
+    """The extractor's own choice (agents/extractor.py): OpenRouter whenever its key is set, with no
+    fallback; Gemini only when there is no OpenRouter key."""
+    if os.environ.get("OPENROUTER_API_KEY", "").strip():
+        return f"OpenRouter only ({os.environ.get('OPENROUTER_MODEL', 'google/gemini-2.5-flash')}), no Gemini fallback"
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        return "Gemini, through app/agents/llm.py"
+    return "none"
+
+
+def check_extractor() -> bool:
+    """The real extractor on the test slide, so the check fails exactly when uploads would."""
+    print("Extractor: the real extract_facts on a 3-line slide (the route uploads use first)")
+    try:
+        import asyncio
+        from app.agents import extract_facts
+        from models import Slide
+
+        print(f"  route: {extractor_route()}")
+        facts = asyncio.run(extract_facts("check_keys", [Slide(number=1, text=SLIDE)]))
+        print(f"  extractor ok: {len(facts)} facts")
+        for f in facts:
+            print(f"    {f.type}: “{f.source.quote}”")
+        return bool(facts)
+    except Exception as e:  # noqa: BLE001 - report anything, never a key
+        fail("Extractor", e)
+        if "guardrail" in str(e):
+            print("  The OpenRouter workspace's guardrail blocks this model, and the extractor does not fall")
+            print("  back to Gemini while OPENROUTER_API_KEY is set: allow the model at")
+            print("  https://openrouter.ai/workspaces/default/guardrails, set OPENROUTER_MODEL to an allowed model,")
+            print("  or remove OPENROUTER_API_KEY from .env so the extractor uses GEMINI_API_KEY.")
+        return False
+
+
 def check_model() -> bool:
-    print("Model: one structured JSON call, through app/agents/llm.py like the extractor and reviewer")
+    print("Reviewer route: one structured JSON call through app/agents/llm.py (OpenRouter, then Gemini)")
     try:
         import asyncio
         from app.agents import llm
@@ -202,12 +237,15 @@ def check_elevenlabs(audio_path: str | None) -> bool:
 
 
 if __name__ == "__main__":
-    model_ok = check_model()
+    extractor_ok = check_extractor()
+    print()
+    reviewer_ok = check_model()
     print()
     eleven_ok = check_elevenlabs(sys.argv[1] if len(sys.argv) > 1 else None)
     print()
     print("Limits: OpenRouter's depend on your credits and the model (https://openrouter.ai/settings/keys);")
     print("Gemini's are per project and per model, not returned by the API (https://aistudio.google.com/rate-limit).")
     print()
-    print(f"Model: {'OK' if model_ok else 'FAILED'}   ElevenLabs: {'OK' if eleven_ok else 'FAILED'}")
-    sys.exit(0 if model_ok and eleven_ok else 1)
+    ok = lambda passed: "OK" if passed else "FAILED"
+    print(f"Extractor: {ok(extractor_ok)}   Reviewer route: {ok(reviewer_ok)}   ElevenLabs: {ok(eleven_ok)}")
+    sys.exit(0 if extractor_ok and reviewer_ok and eleven_ok else 1)
