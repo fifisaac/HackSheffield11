@@ -1,0 +1,6 @@
+{
+  "correct": true,
+  "answer": "k39",
+  "answer_text": "UDP",
+  "explanation": "UDP is in Transport. Application: HTTP, SMTP, DNS, FTP."
+}

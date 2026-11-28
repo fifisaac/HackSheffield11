@@ -27,12 +27,19 @@ SHAPES = {
     "events": list[m.Event],
     "questions": list[m.CheckInQuestion],
     "coverage": list[m.Coverage],
+    "settings": m.LiveSettings,
     "suggestions": list[m.PollSuggestion],
     "polls": list[m.Poll],
     "student_poll": m.StudentPoll,
     "poll_answer_in": m.PollAnswerIn,
+    "poll_answer_out": m.PollAnswerOut,
+    "poll_feedback": m.Feedback,
+    "poll_answers": list[m.Attempt],
+    "poll_presses": list[m.PollPress],
     "poll_decisions": list[m.PollDecision],
     "poll_results": list[m.PollResult],
+    "poll_alerts": list[m.PollAlert],
+    "topic_summaries": list[m.TopicSummary],
 }
 
 data = {}
@@ -67,17 +74,22 @@ for g in data["games"]:
                 cell = (slot["row"] + n * down, slot["col"] + n * (not down))
                 assert cells.setdefault(cell, letter) == letter, f"{gid}: letters clash at {cell}"
 
-# Live check-ins: questions come from approved facts on their own slide, with one valid answer.
+# Live check-ins: questions come from facts the reviewer passed, quote them, and have one valid answer.
 facts_by_id = {f["id"]: f for f in data["facts"]}
 questions = {q["id"]: q for q in data["questions"]}
 for q in data["questions"]:
     qid, fact = q["id"], facts_by_id.get(q["fact_id"])
-    assert fact and fact["approval"] == "approved", f"{qid}: not an approved fact"
+    assert fact and fact["approval"] != "rejected" and (fact["review"] or {}).get("verdict") != "reject", f"{qid}: unusable fact"
     assert q["key"]["fact_id"] == q["fact_id"], f"{qid}: key names another fact"
     assert q["key"]["response"] in {o["id"] for o in q["item"]["options"]}, f"{qid}: answer is not an option"
     assert q["source"] == fact["source"]["kind"], f"{qid}: source differs from its fact"
+    assert q["feedback"]["quote"] == fact["source"]["quote"], f"{qid}: feedback quote is not the fact's quote"
     if q["source"] == "slide":
-        assert str(q["slide"]) == fact["source"]["ref"], f"{qid}: wrong slide"
+        assert str(q["slide"]) == fact["source"]["ref"] == str(q["feedback"]["slide"]), f"{qid}: wrong slide"
+    else:
+        assert q["check"]["verdict"] == "borderline", f"{qid}: a spoken point is never auto"
+    if q["check"]["verdict"] == "pass":
+        assert not q["check"]["reasons"] and q["check"]["ai_reviewed"], f"{qid}: pass needs no reasons and the AI review"
     if q["kind"] == "true_false":
         assert [o["id"] for o in q["item"]["options"]] == ["true", "false"], f"{qid}: true/false options"
 
@@ -87,14 +99,50 @@ for c in data["coverage"]:
     assert set(c["fact_ids"]) <= set(facts_by_id), "coverage: unknown fact"
     assert c["on_topic"] or not c["fact_ids"], "coverage: off-topic talk cannot cover a fact"
 
-for s in data["suggestions"]:
-    assert {s["question_id"], *s["alternatives"]} <= set(questions), f"{s['id']}: unknown question"
-for p in data["polls"]:
-    assert p["question_id"] in questions, f"{p['id']}: unknown question"
-    if p["trigger"] == "ask_now":
-        assert questions[p["question_id"]]["source"] == "slide", f"{p['id']}: Ask now sent a speech question"
+for s_ in data["suggestions"]:
+    assert {s_["question_id"], *s_["alternatives"]} <= set(questions), f"{s_['id']}: unknown question"
+    assert s_["expires_at"] > s_["at"], f"{s_['id']}: expires before it starts"
+
+stopped_at = {}
+open_until = []
+for p in sorted(data["polls"], key=lambda p: p["sent_at"]):
+    q = questions[p["question_id"]]
+    if p["kind"] == "auto":
+        assert q["check"]["verdict"] == "pass" and q["source"] == "slide", f"{p['id']}: auto polls use pass slide questions only"
+    if p["kind"] == "ask_now":
+        assert q["source"] == "slide", f"{p['id']}: Ask now sent a speech question"
+    assert q["id"] not in stopped_at or stopped_at[q["id"]] > p["sent_at"], f"{p['id']}: reuses a stopped question"
+    assert all(p["sent_at"] >= until for until in open_until), f"{p['id']}: two polls open at once"
+    open_until.append(p["closes_at"])
+    if p["status"] == "stopped":
+        stopped_at[q["id"]] = p["sent_at"]
+        assert q["stopped"], f"{p['id']}: stopped poll but its question is not marked stopped"
+
+def hidden_ok(n):
+    return n is None or n == 0 or n >= m.MIN_SHOWN
+
+polls = {p["id"]: p for p in data["polls"]}
+for r in data["poll_results"]:
+    assert r["poll_id"] in polls and polls[r["poll_id"]]["question_id"] == r["question_id"], f"{r['poll_id']}: wrong poll"
+    counts = [r["answered"], r["why"], r["confused"], *r["options"].values()]
+    assert all(hidden_ok(n) for n in counts), f"{r['poll_id']}: a count from 1 to 4 is shown"
+    assert r["percent_correct"] is None or (r["answered"] or 0) >= m.MIN_SHOWN, f"{r['poll_id']}: percent before 5 answers"
+    assert set(r["options"]) == {o["id"] for o in questions[r["question_id"]]["item"]["options"]}, f"{r['poll_id']}: options"
+for a in data["poll_alerts"]:
+    r = next(r for r in data["poll_results"] if r["poll_id"] == a["poll_id"])
+    assert (r["answered"] or 0) >= m.MIN_SHOWN, f"alert {a['poll_id']}: fewer than 5 answered"
+    assert ("low_correct" in a["reasons"]) == (a["percent_correct"] < 60), f"alert {a['poll_id']}: low_correct"
+    assert ("confused" in a["reasons"]) == (a["percent_confused"] >= 20), f"alert {a['poll_id']}: confused"
+for t in data["topic_summaries"]:
+    assert t["poll_id"] in polls and questions[polls[t["poll_id"]]["question_id"]]["fact_id"] == t["fact_id"], "summary: wrong fact"
+for d in data["poll_decisions"]:
+    assert (d["action"] == "edit") == (d["edited_text"] is not None), "decision: edited_text only for edit"
+    assert (d["action"] == "stop") == (d["poll_id"] is not None), "decision: poll_id only for stop"
+for a in data["poll_answers"]:
+    assert a["game_id"] in polls and polls[a["game_id"]]["question_id"] == a["item_id"], "poll answer: wrong poll"
+
 sp = data["student_poll"]
-assert sp["poll_id"] in {p["id"] for p in data["polls"]}, "student_poll: unknown poll"
-assert "key" not in sp and "key" not in sp["item"], "student_poll: carries the answer"
+assert sp["poll_id"] in polls, "student_poll: unknown poll"
+assert not {"key", "feedback", "check"} & (set(sp) | set(sp["item"])), "student_poll: carries the answer"
 
 print("All samples are valid.")
