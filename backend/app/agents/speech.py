@@ -1,16 +1,24 @@
-"""Speech: a lecture recording becomes timestamped transcript segments (A4), and the
-transcript gives facts that were only spoken (A5).
+"""Speech: a lecture recording becomes timestamped transcript segments (A4), live microphone
+audio is transcribed while the lecturer speaks (A6), and the transcript gives facts that
+were only spoken (A5).
 
-transcribe() sends the audio to ElevenLabs speech to text and never saves it anywhere.
+Audio is sent to ElevenLabs speech to text and never saved anywhere.
 The transcript is untrusted data, like slide text.
 """
 
 import asyncio
+import base64
+import json
 import logging
 import os
 import re
+import time
+from collections.abc import AsyncIterable, AsyncIterator
+from urllib.parse import urlencode
 
 import httpx
+import websockets
+from pydantic import BaseModel
 
 from models import Fact, TranscriptSegment
 
@@ -106,6 +114,126 @@ async def transcribe(audio: bytes) -> list[TranscriptSegment]:
             if attempt < TRIES:
                 await asyncio.sleep(1)
     raise RuntimeError(f"Transcription failed: {last}")
+
+
+# ---------- Live microphone (A6) ----------
+
+LIVE_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
+LIVE_MODEL = os.environ.get("ELEVENLABS_LIVE_MODEL", "scribe_v2_realtime")
+SAMPLE_RATE = 16000  # live audio must be 16 kHz, mono, 16-bit little-endian PCM
+CHUNK_BYTES = SAMPLE_RATE * 2 // 4  # 0.25 s per message to ElevenLabs
+FINAL_WAIT = 6.0  # seconds to wait for the last words after the audio ends
+QUIET = 1.0  # after the last commit arrives, stop once nothing new comes for this long
+_FINISH_ERRORS = {"insufficient_audio_activity", "commit_throttled"}  # harmless once audio has ended
+
+
+class Partial(BaseModel):
+    """Words heard so far in the current sentence. May still change; never stored."""
+
+    text: str
+
+
+LiveUpdate = Partial | TranscriptSegment
+
+
+def _connect(url: str, key: str):  # tests replace this
+    return websockets.connect(url, additional_headers={"xi-api-key": key}, open_timeout=15)
+
+
+async def live_transcribe(audio: AsyncIterable[bytes]) -> AsyncIterator[LiveUpdate]:
+    """Transcribe audio while it is still being recorded.
+
+    `audio` yields raw 16 kHz mono 16-bit PCM in chunks of any size, as the microphone
+    produces it. Yields `Partial` text as words are heard, and a `TranscriptSegment` for
+    each finished sentence (ids t1, t2, ...; times in seconds from the start of the audio).
+    Ends after the audio ends and the last words are transcribed.
+
+    Raises RuntimeError if no key is set or ElevenLabs refuses or fails the session.
+    """
+    key = os.environ.get("ELEVENLABS_API_KEY")
+    if not key:
+        raise RuntimeError("ELEVENLABS_API_KEY is not set")
+    query = urlencode({
+        "model_id": LIVE_MODEL,
+        "audio_format": f"pcm_{SAMPLE_RATE}",
+        "commit_strategy": "vad",  # ElevenLabs ends a sentence when the speaker pauses
+        "include_timestamps": "true",
+    })
+    try:
+        ws_cm = _connect(f"{LIVE_URL}?{query}", key)
+        ws = await ws_cm.__aenter__()
+    except websockets.InvalidStatus as exc:
+        code = exc.response.status_code
+        raise RuntimeError(f"ElevenLabs refused the live session ({code})") from None
+    except (OSError, asyncio.TimeoutError) as exc:
+        raise RuntimeError(f"Could not reach ElevenLabs: {exc}") from None
+
+    finished_at: float | None = None  # when the last audio and final commit were sent
+    send_task: asyncio.Task | None = None
+    try:
+        hello = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if hello.get("message_type") != "session_started":
+            raise RuntimeError(f"ElevenLabs live session did not start: {hello}")
+
+        async def send(pcm: bytes, commit: bool) -> None:
+            await ws.send(json.dumps({
+                "message_type": "input_audio_chunk",
+                "audio_base_64": base64.b64encode(pcm).decode(),
+                "commit": commit,
+                "sample_rate": SAMPLE_RATE,
+            }))
+
+        async def sender() -> None:
+            nonlocal finished_at
+            buf = bytearray()
+            async for chunk in audio:
+                buf += chunk
+                while len(buf) >= CHUNK_BYTES:
+                    await send(bytes(buf[:CHUNK_BYTES]), False)
+                    del buf[:CHUNK_BYTES]
+            tail = bytes(buf[: len(buf) - len(buf) % 2]) or bytes(SAMPLE_RATE // 10 * 2)  # else 0.1 s silence
+            await send(tail, True)  # commit whatever is left
+            finished_at = time.monotonic()
+
+        send_task = asyncio.create_task(sender())
+        count = 0
+        last_commit: float | None = None
+        while True:
+            if send_task.done() and send_task.exception():
+                raise send_task.exception()
+            if finished_at is not None:
+                now = time.monotonic()
+                if now - finished_at > FINAL_WAIT:
+                    break
+                if last_commit is not None and last_commit > finished_at and now - last_commit > QUIET:
+                    break
+            try:
+                raw = await asyncio.wait_for(ws.recv(), 0.5)
+            except asyncio.TimeoutError:
+                continue
+            except websockets.ConnectionClosedOK:
+                break
+            msg = json.loads(raw)
+            kind = msg.get("message_type")
+            if kind == "partial_transcript":
+                if msg.get("text"):
+                    yield Partial(text=msg["text"])
+            elif kind == "committed_transcript_with_timestamps":
+                last_commit = time.monotonic()
+                for seg in _segments(msg.get("words") or []):
+                    count += 1
+                    yield seg.model_copy(update={"id": f"t{count}"})
+            elif "error" in msg or kind in _FINISH_ERRORS:
+                if finished_at is not None and kind in _FINISH_ERRORS:
+                    continue
+                raise RuntimeError(f"ElevenLabs live transcription failed ({kind}): {msg.get('error', '')}")
+            # session_started, committed_transcript (same text, no times) and warnings need nothing
+    except websockets.ConnectionClosedError as exc:
+        raise RuntimeError(f"ElevenLabs closed the live session: {exc}") from None
+    finally:
+        if send_task and not send_task.done():
+            send_task.cancel()
+        await ws_cm.__aexit__(None, None, None)
 
 
 async def spoken_facts(
