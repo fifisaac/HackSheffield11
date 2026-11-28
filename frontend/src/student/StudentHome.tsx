@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Lecture } from "../shared/contracts";
+import { focusRing } from "../games/ui";
 import { getLectures } from "./data";
 import LoadError from "./LoadError";
 
@@ -36,7 +37,7 @@ export default function StudentHome() {
       <ul className="divide-y divide-slate-200 rounded border border-slate-200">
         {lectures?.map((l) => (
           <li key={l.id}>
-            <Link to={`/student/lectures/${encodeURIComponent(l.id)}`} className="block px-3 py-2 hover:bg-slate-50">
+            <Link to={`/student/lectures/${encodeURIComponent(l.id)}`} className={`block px-3 py-2 hover:bg-slate-50 ${focusRing}`}>
               {l.title}
             </Link>
           </li>

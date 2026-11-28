@@ -2,9 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import type { ItemProgress, StudentGame } from "../../shared/contracts";
 import type { GameProps } from "../../shared/game";
 import SourceNote from "../SourceNote";
+import { focusRing, primaryButton } from "../ui";
 
 // Three tries per word: "not quite", then a hint, then the answer and source.
 // Whole words are checked. Solved and revealed words look different. No timer, lives or penalty.
+// Keyboard: the grid is one Tab stop. Arrows move, Space switches across/down, Enter checks the word.
 
 type Direction = "across" | "down";
 type Word = { itemId: string; number: number; direction: Direction; prompt: string; cells: string[] };
@@ -197,6 +199,10 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       check();
+    } else if (e.key === " ") {
+      e.preventDefault();
+      const other = (layout.wordsAt.get(cell) ?? []).find((w) => w.itemId !== activeWord?.itemId);
+      if (other) select(other.itemId, other.cells.indexOf(cell));
     }
   }
 
@@ -214,6 +220,8 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       setError(true);
     } finally {
       setSending(false);
+      // The Check button may disappear once the word is finished: keep focus in the grid.
+      if (activeCell) inputs.current.get(activeCell)?.focus();
     }
   }
 
@@ -226,8 +234,9 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       <div
         className="grid gap-px"
         style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
-        role="grid"
+        role="group"
         aria-label="Crossword grid"
+        aria-describedby="crossword-help"
       >
         {Array.from({ length: layout.rows * layout.cols }, (_, i) => {
           const row = Math.floor(i / layout.cols);
@@ -240,7 +249,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
           const words = layout.wordsAt.get(cell)!;
           const look =
             lock?.status === "solved"
-              ? "border-emerald-500 bg-emerald-50 text-emerald-900"
+              ? "border-2 border-emerald-600 bg-emerald-50 text-emerald-900"
               : lock?.status === "revealed"
                 ? "border-dashed border-amber-500 bg-amber-50 italic text-amber-900"
                 : isActive
@@ -264,6 +273,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                   else inputs.current.delete(cell);
                 }}
                 value={letterAt(cell)}
+                tabIndex={isActive || (!activeCell && cell === layout.words[0].cells[0]) ? 0 : -1}
                 readOnly={!!lock}
                                 autoComplete="off"
                 autoCapitalize="characters"
@@ -282,11 +292,25 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                   if (old && letters.length === 2 && letters.toUpperCase().startsWith(old)) letters = letters.slice(1);
                   if (letters) typeLetters(cell, letters);
                 }}
-                className={`h-full w-full rounded-none border p-0 text-center text-[0.7rem] font-semibold uppercase caret-transparent outline-none sm:text-xs ${look}`}
+                className={`h-full w-full rounded-none border p-0 text-center text-[0.7rem] font-semibold uppercase caret-transparent outline-none focus:relative focus:z-10 focus:ring-2 focus:ring-slate-900 sm:text-xs ${look}`}
               />
             </div>
           );
         })}
+      </div>
+
+      <div className="space-y-0.5 text-xs text-slate-500">
+        <p className="flex flex-wrap gap-x-3">
+          <span>
+            <span className="inline-block h-3 w-3 border-2 border-emerald-600 bg-emerald-50 align-middle" /> solved ✓ (thick
+            border)
+          </span>
+          <span>
+            <span className="inline-block h-3 w-3 border border-dashed border-amber-500 bg-amber-50 align-middle" /> shown
+            (dashed, slanted letters)
+          </span>
+        </p>
+        <p id="crossword-help">Type to fill. Arrow keys move, Space switches across and down, Enter checks the word.</p>
       </div>
 
       {activeWord && (
@@ -304,7 +328,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                 type="button"
                 onClick={check}
                 disabled={!complete || sending}
-                className="rounded border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
+                className={primaryButton}
               >
                 {sending ? "Checking…" : "Check word"}
               </button>
@@ -335,7 +359,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                       <button
                         type="button"
                         onClick={() => select(w.itemId, 0)}
-                        className={`w-full text-left hover:text-slate-900 ${w.itemId === activeWord?.itemId ? "font-medium text-slate-900" : ""} ${status !== "open" ? "text-slate-400" : ""}`}
+                        className={`w-full text-left hover:text-slate-900 ${focusRing} ${w.itemId === activeWord?.itemId ? "font-medium text-slate-900" : ""} ${status !== "open" ? "text-slate-400" : ""}`}
                       >
                         <span className="font-semibold">{w.number}</span> {w.prompt}
                         {status === "solved" && <span className="text-emerald-700"> ✓</span>}

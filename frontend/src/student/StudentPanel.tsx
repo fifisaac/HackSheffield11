@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
+import { focusRing } from "../games/ui";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
 import LoadError from "./LoadError";
@@ -39,6 +40,19 @@ export default function StudentPanel() {
   const [sample, setSample] = useState(false);
   const [paused, setPaused] = useState(readPaused);
   const [open, setOpen] = useState<StudentGame | null>(null);
+  // Keyboard focus follows the student into a game and back to the list.
+  const gameHeading = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const lastOpened = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      lastOpened.current = open.game_id;
+      gameHeading.current?.focus();
+    } else if (lastOpened.current) {
+      listRef.current?.querySelector<HTMLElement>(`[data-game="${CSS.escape(lastOpened.current)}"]`)?.focus();
+    }
+  }, [open]);
   const [progress, setProgress] = useState<ItemProgress[]>([]);
   const [error, setError] = useState<unknown>(null);
 
@@ -91,15 +105,14 @@ export default function StudentPanel() {
   return (
     <aside className="max-w-sm rounded border border-slate-200 bg-white text-sm text-slate-700" aria-label="Lecture games">
       <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
-        <Link to="/student" className="text-slate-500 hover:text-slate-900" aria-label="All lectures">
+        <Link to="/student" className={`rounded text-slate-500 hover:text-slate-900 ${focusRing}`} aria-label="All lectures">
           ←
         </Link>
         <h1 className="flex-1 truncate font-semibold text-slate-900">{title || "Lecture"}</h1>
         <button
           type="button"
           onClick={togglePause}
-          aria-pressed={paused}
-          className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50"
+          className={`rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50 ${focusRing}`}
         >
           {paused ? "Resume" : "Pause"}
         </button>
@@ -114,10 +127,12 @@ export default function StudentPanel() {
           {open && Game ? (
             <div>
               <div className="mb-2 flex items-center gap-2">
-                <button type="button" onClick={() => setOpen(null)} className="text-xs text-slate-500 hover:text-slate-900">
+                <button type="button" onClick={() => setOpen(null)} className={`rounded text-xs text-slate-500 hover:text-slate-900 ${focusRing}`}>
                   ← Games
                 </button>
-                <span className="flex-1 truncate font-medium text-slate-900">{open.title}</span>
+                <h2 ref={gameHeading} tabIndex={-1} className="flex-1 truncate font-medium text-slate-900 outline-none">
+                  {open.title}
+                </h2>
                 <span className="text-xs text-slate-500">
                   {done}/{open.items.length}
                 </span>
@@ -128,13 +143,14 @@ export default function StudentPanel() {
             <>
               {error ? <LoadError error={error} /> : games === null && <p className="text-slate-500">Loading…</p>}
               {games?.length === 0 && <p className="text-slate-500">No games released yet.</p>}
-              <ul className="space-y-1">
+              <ul ref={listRef} className="space-y-1">
                 {games?.map((g) => (
                   <li key={g.game_id}>
                     <button
                       type="button"
                       onClick={() => play(g)}
-                      className="flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left hover:bg-slate-50"
+                      data-game={g.game_id}
+                      className={`flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left hover:bg-slate-50 ${focusRing}`}
                     >
                       <span className="flex-1 truncate text-slate-900">{g.title}</span>
                       <span className="text-xs text-slate-500">
