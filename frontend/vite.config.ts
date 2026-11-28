@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     // Same origin in the browser, so the login cookie works.
-    proxy: { "/api": "http://127.0.0.1:8000" },
+    // ws: the live lecture socket (/api/lectures/{id}/live) goes through the same proxy.
+    proxy: { "/api": { target: "http://127.0.0.1:8000", ws: true } },
     // Lets the app import contracts/ (types and sample data).
     fs: { allow: [".."] },
   },

@@ -813,5 +813,137 @@ check(f"/api/polls/{p4['id']}/stop", m.Poll, "post")
 os.environ.pop("SAMPLE_AGENTS")
 print("live check-in rules ok")
 
+# ---------- Live socket (B8 part 2): scripted speech, fake clock, no microphone or AI ----------
+import time as _time
+from starlette.websockets import WebSocketDisconnect
+from app.agents.speech import Partial
+from app.routes import live_socket
+
+os.environ["SAMPLE_AGENTS"] = "true"
+pipeline.get_agents = real_get_agents
+ls, LS = upload("Live socket")
+assert stage(LS) == "awaiting_approval" and db.get_questions(ls), log_of(ls)
+CLOCK = [1000.0]
+live._sessions[ls] = live.Session(ls, clock=lambda: CLOCK[0])
+CLOCK[0] += 400  # past timing's quiet first 3 minutes
+SCRIPT: list = []
+
+async def fake_transcribe(audio):
+    async for _chunk in audio:  # one scripted update per audio frame
+        if SCRIPT:
+            update = SCRIPT.pop(0)
+            if isinstance(update, Exception):
+                raise update
+            yield update
+
+live_socket.TRANSCRIBE, live_socket.USE_LLM = fake_transcribe, False
+live_socket.TICK_SECONDS, live_socket.RESULTS_EVERY = 0.05, 0.1
+WS = f"/api/lectures/{ls}/live"
+
+def refused(c, **kw):
+    try:
+        with c.websocket_connect(WS, **kw) as ws:
+            ws.receive_json()
+    except WebSocketDisconnect as e:
+        return e.code == 1008
+    return False
+
+T0 = _time.monotonic()
+assert refused(client()), "logged out"
+assert refused(stu), "a student"
+assert refused(lec2), "another lecturer"
+assert refused(lec, headers={"origin": "http://evil.example"}), "another site"
+
+def until(ws, kind, limit=60):
+    for _ in range(limit):
+        msg = ws.receive_json()
+        if msg["type"] == kind:
+            return msg
+    raise AssertionError(f"no {kind} message")
+
+def collect(ws, done, limit=400):
+    """Every message until done(messages) holds, so none is skipped."""
+    got = []
+    for _ in range(limit):
+        got.append(ws.receive_json())
+        if done(got):
+            return got
+    raise AssertionError(f"gave up after {limit} messages: {sorted({x['type'] for x in got})}")
+
+def wait_for(check_fn, seconds=3.0):
+    end = _time.monotonic() + seconds
+    while _time.monotonic() < end:
+        if check_fn():
+            return True
+        _time.sleep(0.05)
+    return False
+
+print(f"  (refusals took {_time.monotonic() - T0:.1f} s)")
+port_fact = next(f for f in db.get_facts(ls) if f.type == "definition" and f.data.term == "Port")
+with lec.websocket_connect(WS, headers={"origin": "http://testserver"}) as ws:
+    ws.send_json({"type": "slide", "number": 1})
+    SCRIPT[:] = [Partial(text="A port is"),
+                 m.TranscriptSegment(id="t1", start=0, end=4, text="A port is a number that identifies an application on a host. To summarise, that is a port.")]
+    ws.send_bytes(b"\x00\x01" * 160)
+    assert until(ws, "partial")["text"] == "A port is"
+    ws.send_bytes(b"\x00\x01" * 160)
+    seg = until(ws, "segment")["segment"]
+    assert seg["id"] != "t1" and seg["id"] in {t.id for t in db.get_transcript(ls)}, "saved under a fresh id"
+    cov = until(ws, "coverage")["coverage"]
+    assert cov["on_topic"] and port_fact.id in cov["fact_ids"], cov
+    print("live socket: captions, transcript and coverage ok")
+
+    CLOCK[0] += 10  # quiet after a finished, on-topic sentence: a pause
+    timing = live.session(ls).timing
+    assert wait_for(lambda: timing.waiting is not None), "timing made no suggestion at the pause"
+    card = until(ws, "suggestion")
+    assert card["suggestion"]["id"] == timing.waiting.id and card["question"]["id"] == card["suggestion"]["question_id"]
+    poll = check(LS + f"/suggestions/{card['suggestion']['id']}/ask", m.Poll, "post").json()
+    assert until(ws, "poll_opened")["poll"]["id"] == poll["id"]
+    q = db.get_question(poll["question_id"])
+    wrong_id = next(o.id for o in q.item.options if o.id != q.key.response)
+    for who, pick in zip(students, [q.key.response, wrong_id, wrong_id, q.key.response, wrong_id]):
+        check(f"/api/student/polls/{poll['id']}/answer", m.PollAnswerOut, "post", c=who, json={"response": pick})
+    seen = collect(ws, lambda got: any(x["type"] == "alert" for x in got)
+                   and any(x["type"] == "poll_results" and x["result"]["answered"] == 5 for x in got))
+    totals = next(x["result"] for x in seen if x["type"] == "poll_results" and x["result"]["answered"] == 5)
+    assert totals["percent_correct"] == 40.0 and totals["closed"] is False, totals
+    assert next(x for x in seen if x["type"] == "alert")["alert"]["poll_id"] == poll["id"]
+    with db.connect() as conn:
+        conn.execute("UPDATE polls SET closes_at = '2000-01-01T00:00:00Z' WHERE id = ?", (poll["id"],))
+    seen = collect(ws, lambda got: any(x["type"] == "summary" for x in got)
+                   and any(x["type"] == "poll_results" and x["result"]["closed"] for x in got))
+    assert next(x for x in seen if x["type"] == "summary")["summary"]["poll_id"] == poll["id"]
+    print(f"  (socket poll part took {_time.monotonic() - T0:.1f} s)")
+    print("live socket: suggestion, ask, live totals, alert, close and summary ok")
+
+    # A card nobody answers expires after 30 s and is logged.
+    qx = next(x for x in live.usable_questions(ls) if x.id not in timing.asked)
+    s = m.PollSuggestion(id="late", lecture_id=ls, question_id=qx.id, topic="t", reason="moment", signals=[],
+                         alternatives=[], at=db.now(), expires_at=db.now())
+    timing.suggested["late"], timing.waiting, timing.waiting_since = s, s, CLOCK[0]
+    CLOCK[0] += 31
+    assert until(ws, "suggestion_expired")["suggestion_id"] == "late"
+    assert db.get_decisions(ls)[-1].action == "expired"
+    ws.send_json({"type": "mode", "mode": "off"})
+    ws.send_json({"type": "mode", "mode": "nonsense"})  # ignored
+    assert wait_for(lambda: db.get_live_settings(ls).mode == "off") and timing.mode == "off"
+assert wait_for(lambda: not live.session(ls).sockets), "the screen is forgotten when it disconnects"
+print("live socket: expiry, mode and disconnect ok")
+
+# Live transcription failing (no key, ElevenLabs refusing) closes the socket with a reason.
+SCRIPT[:] = [RuntimeError("ElevenLabs refused the live session (401)")]
+try:
+    with lec.websocket_connect(WS) as ws:
+        ws.send_bytes(b"\x00\x01" * 160)
+        while True:
+            ws.receive_json()
+except WebSocketDisconnect as e:
+    assert e.code == 1011, e.code
+assert any("Live transcription stopped" in msg for _, _, msg in log_of(ls)), log_of(ls)[-1]
+live_socket.TRANSCRIBE, live_socket.USE_LLM = None, True
+os.environ.pop("SAMPLE_AGENTS")
+print("live socket: transcription failure ok")
+
 check("/api/lectures/missing", None, "get", 404)
 print("\nAll API checks passed.")

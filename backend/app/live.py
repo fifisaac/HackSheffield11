@@ -16,13 +16,28 @@ from app.agents.topic_summary import make_alert
 
 
 class Session:
-    """The live state of one lecture."""
+    """The live state of one lecture, and the lecturer screens connected to it."""
 
     def __init__(self, lecture_id: str, clock=time.monotonic):
         facts = db.get_facts(lecture_id)
         self.lecture_id = lecture_id
         self.timing = Timing(lecture_id, usable_questions(lecture_id, facts), facts, clock=clock,
                              mode=db.get_live_settings(lecture_id).mode)
+        self.sockets: set = set()  # open live sockets (WebSocket) for this lecture
+        self.sent_alerts: set[str] = set()  # poll ids whose alert, or summary, the screens have
+        self.sent_summaries: set[str] = set()
+
+
+async def push(lecture_id: str, message: dict) -> None:
+    """Sends one LiveOut message to every live screen of the lecture; drops screens that have gone."""
+    s = _sessions.get(lecture_id)
+    if s is None:
+        return
+    for ws in list(s.sockets):
+        try:
+            await ws.send_json(message)
+        except Exception:  # noqa: BLE001 - a closed or broken socket
+            s.sockets.discard(ws)
 
 
 _sessions: dict[str, Session] = {}
