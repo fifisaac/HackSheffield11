@@ -44,15 +44,16 @@ The backend keeps its data in `backend/data/app.db`. Delete that file to start a
 
 ## API keys
 
-Put `GEMINI_API_KEY` and `ELEVENLABS_API_KEY` in `.env` (never commit it), then check they work:
+Put a model key and `ELEVENLABS_API_KEY` in `.env` (never commit it). The model key is `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, or both: the agents try OpenRouter first and fall back to Gemini. Then check they work:
 
 ```powershell
 .venv\Scripts\python backend/tests/check_keys.py
 ```
 
-It makes one Gemini structured JSON call and one ElevenLabs transcription, and prints the limits. On Windows the test audio is made by the built-in speech engine, so it uses no ElevenLabs credit; or pass your own short audio file.
+It makes one structured JSON call through `app/agents/llm.py`, the same way the extractor and reviewer call the model, and one ElevenLabs transcription, and prints the limits. On Windows the test audio is made by the built-in speech engine, so it uses no ElevenLabs credit; or pass your own short audio file.
 
-- **Gemini:** the tool picks a current Flash model and falls back to another if one is busy; set `GEMINI_MODEL` in `.env` to choose one. Limits are per project and per model (requests per minute, tokens per minute, requests per day) and change often: see https://aistudio.google.com/rate-limit.
+- **OpenRouter:** the model is `OPENROUTER_MODEL` (default `google/gemini-2.5-flash`). The workspace's guardrails must allow that model, or every call fails with "blocked by guardrail"; allow it at https://openrouter.ai/workspaces/default/guardrails, or choose an allowed model. The tool prints the key's limit and the workspace's daily budget.
+- **Gemini:** models are tried in the order of `GEMINI_MODELS`. Limits are per project and per model (requests per minute, tokens per minute, requests per day) and change often: see https://aistudio.google.com/rate-limit.
 - **ElevenLabs:** the app only needs a key with the **speech to text** permission (`scribe_v3`). Limits are transcriptions at once, by plan: Free 8, Starter 12, Creator 20, Pro 40, Scale and Business 60; no per-minute limit is documented. A key with `user_read` also lets the tool show your plan and usage.
 
 ## Check
