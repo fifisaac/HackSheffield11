@@ -15,9 +15,10 @@ from app import db, pipeline
 from app.agents.timing import Timing
 from app.agents.topic_summary import make_alert
 
-# How long students have to answer a poll. Long enough to read and think without rushing; set
+# How long a poll is live for the class. Long enough to read and think without rushing; set
 # POLL_SECONDS in .env to change it. A question that asks for longer keeps its own time.
-POLL_SECONDS = max(10, int(os.environ.get("POLL_SECONDS", "45")))
+# A student who missed it can still answer it afterwards, until the lecture ends.
+POLL_SECONDS = max(10, int(os.environ.get("POLL_SECONDS", "60")))
 
 
 class Session:

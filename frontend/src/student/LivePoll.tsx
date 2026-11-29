@@ -15,8 +15,8 @@ type Phase = "question" | "sending" | "result" | "closed";
 
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export default function LivePoll({ lectureId, sample, who, onAnswered }: {
-  lectureId: string; sample: boolean; who: string; onAnswered?: () => void;
+export default function LivePoll({ lectureId, sample, who, onAnswered, onClosed }: {
+  lectureId: string; sample: boolean; who: string; onAnswered?: () => void; onClosed?: () => void;
 }) {
   const [poll, setPoll] = useState<StudentPoll | null>(null);
   const [phase, setPhase] = useState<Phase>("question");
@@ -25,6 +25,8 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   const [error, setError] = useState("");
   const [now, setNow] = useState(serverNow);
   const sheet = useRef<HTMLDivElement>(null);
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
   const returnFocus = useRef<HTMLElement | null>(null);
   const shownRef = useRef<{ poll: StudentPoll | null; phase: Phase }>({ poll: null, phase: "question" });
   shownRef.current = { poll, phase };
@@ -33,6 +35,7 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   const close = useCallback(() => {
     const el = sheet.current;
     const finish = () => {
+      onClosedRef.current?.();
       setPoll(null);
       setResult(null);
       setPicked(null);
@@ -226,8 +229,8 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
         {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
 
         {phase === "closed" && (
-          <ResultBox tone="info" title="Time's up. This one is closed.">
-            <p>Your lecturer will go over it.</p>
+          <ResultBox tone="info" title="Time's up for the class">
+            <p>You can still answer it under “Catch up” on this page until the lecture ends.</p>
           </ResultBox>
         )}
 

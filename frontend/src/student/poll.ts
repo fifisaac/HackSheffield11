@@ -118,3 +118,9 @@ export function writeMemory(who: string, memory: Memory) {
     // Storage blocked: still works for this visit.
   }
 }
+
+/** Polls whose time ran out before this student answered; answerable until the lecture ends. */
+export async function getMissed(lectureId: string, sample: boolean): Promise<StudentPoll[]> {
+  if (sample) return [];
+  return call<StudentPoll[]>(`/student/lectures/${id(lectureId)}/missed`);
+}

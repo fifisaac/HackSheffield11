@@ -83,7 +83,7 @@ Short polls during the lecture. Nothing is generated when a poll is sent.
 - **Auto polls** go straight to students: `pass` slide questions only, at strong moments (a topic finished, then a pause). Never in Suggestions only or Off.
 - **Suggested polls** go to the lecturer as a card (`PollSuggestion`): after a weak result (a follow-up), at medium moments, for points only said aloud (`speech`, never auto), and for `borderline` questions. The lecturer can ask, edit and ask, or reject. A card expires after about 30 s.
 - **One shared limit:** at most one student poll about every 5 minutes, and never two polls open at once. **Ask now** skips the 5-minute limit but never sends a `speech` question.
-- **Answer time:** a poll stays open `POLL_SECONDS` (default 45 s), so students can read and think without rushing.
+- **Answer time:** a poll is live for `POLL_SECONDS` (default 60 s). A student who missed it can still answer it afterwards (`GET /student/lectures/{id}/missed`) until the lecturer ends the lecture; a stopped poll cannot be answered. Late answers count in the totals but never raise the instant alert.
 - **Stop poll** closes a poll early and marks its question `stopped`: it is never used again.
 - Every ask, edit (with the edited text), reject, expiry, Ask now and stop is stored (`PollDecision`).
 
@@ -106,6 +106,7 @@ Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mo
 | `POST /api/polls/{id}/stop` | lecturer | | `Poll` (status `stopped`) |
 | `GET /api/lectures/{id}/polls` | lecturer | | `Poll[]`, `PollResult[]`, `PollAlert[]`, `TopicSummary[]` |
 | `GET /api/student/lectures/{id}/poll` | student | | `StudentPoll` or `null` |
+| `GET /api/student/lectures/{id}/missed` | student | | `StudentPoll[]`: closed polls you have not answered, until the lecture ends |
 | `POST /api/student/polls/{id}/answer` | student | `PollAnswerIn` | `PollAnswerOut` (one try) |
 | `GET /api/student/polls/{id}/why` | student | | `Feedback`, and records a Why press |
 | `POST /api/student/polls/{id}/confused` | student | | records a Still confused press |

@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 39, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap, slips
+assert swept == 40, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap, slips, missed
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -796,6 +796,20 @@ assert p2["id"] not in {a["poll_id"] for a in got["alerts"]}, "all right: no ale
 check(f"/api/student/polls/{p2['id']}/answer", None, "post", 409, c=s2, json={"response": q2.key.response})
 print("stop, expiry and summary ok")
 
+# A poll nobody answered in time can still be answered later, until the lecture ends.
+pl = check(LV + "/ask-now", m.Poll, "post").json()
+ql = db.get_question(pl["question_id"])
+with db.connect() as conn:
+    conn.execute("UPDATE polls SET closes_at = '2000-01-01T00:00:00Z' WHERE id = ?", (pl["id"],))
+missed = check(f"/api/student/lectures/{lv}/missed", list[m.StudentPoll], c=stu).json()
+assert [x["poll_id"] for x in missed] == [pl["id"]] and "key" not in json.dumps(missed), missed
+assert p1["id"] not in {x["poll_id"] for x in missed}, "a stopped poll is never offered"
+late = check(f"/api/student/polls/{pl['id']}/answer", m.PollAnswerOut, "post", c=stu, json={"response": ql.key.response}).json()
+assert late["correct"] and check(f"/api/student/lectures/{lv}/missed", None, c=stu).json() == []
+assert pl["id"] not in {a["poll_id"] for a in check(LV + "/polls", None).json()["alerts"]}, "late answers never alert"
+check(f"/api/student/lectures/{lv}/missed", None, "get", 403, c=lec)
+print("missed polls answered later ok")
+
 # Suggestions: ask with an edited question, and reject. (Timing makes them from speech in the live
 # socket, still to come; here one is put in its queue directly.)
 def suggest(sid):
@@ -815,8 +829,8 @@ suggest("sug2")
 assert check(LV + "/suggestions/sug2/reject", m.PollDecision, "post").json()["action"] == "reject"
 check(LV + "/suggestions/sug2/reject", None, "post", 409)
 actions = [d.action for d in db.get_decisions(lv)]
-assert actions == ["ask_now", "stop", "ask_now", "edit", "stop", "reject"], actions
-assert db.get_decisions(lv)[3].edited_text == "An edited question?"
+assert actions == ["ask_now", "stop", "ask_now", "ask_now", "edit", "stop", "reject"], actions  # the third: the missed-poll check
+assert db.get_decisions(lv)[4].edited_text == "An edited question?"
 print("suggestions and decision log ok")
 
 # Rules that must hold whatever the caller does.
@@ -899,6 +913,8 @@ assert db.get_poll(gp["id"]).status == "closed", "the open poll closed"
 check(LV + "/ask-now", None, "post", 409)
 check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
 check(f"/api/student/lectures/{lv}/games", None, "get", 410, c=g)
+assert check(f"/api/student/lectures/{lv}/missed", None, c=stu).json() == [], "nothing to catch up on after the end"
+check(f"/api/student/polls/{gp['id']}/answer", None, "post", 409, c=stu, json={"response": "x"})
 assert check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=g).json()["ended"]
 assert len(check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).json()) == 1
 ok(client().post(f"/api/join/{js['code']}"), 410)

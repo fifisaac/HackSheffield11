@@ -10,6 +10,7 @@ import type { GameType, ItemProgress, PollRecap, StudentGame, StudentLecture } f
 import { useSession } from "../shared/session";
 import { answer, getGames, getProgress, getRecap, getStatus, isFinished, openGame } from "./data";
 import LivePoll from "./LivePoll";
+import Missed from "./Missed";
 import LoadError from "./LoadError";
 import Slips from "./Slips";
 
@@ -99,6 +100,7 @@ export default function StudentPanel() {
 
   // This student's own answered polls. Only theirs, never anyone else's.
   const [recap, setRecap] = useState<PollRecap[]>([]);
+  const [missedKey, setMissedKey] = useState(0); // bumped when a pop-up closes, so "Catch up" refreshes
   const loadRecap = useCallback(() => {
     getRecap(lectureId, sample).then(setRecap, () => undefined);
   }, [lectureId, sample]);
@@ -255,7 +257,9 @@ export default function StudentPanel() {
       )}
       {/* Live questions show even while paused: the lecturer is asking. Only once we know whether
           the server is there, so sample mode gets the sample poll and real mode never does. */}
-      {games !== null && !ended && <LivePoll lectureId={lectureId} sample={sample} who={who} onAnswered={loadRecap} />}
+      {games !== null && !ended && (
+        <LivePoll lectureId={lectureId} sample={sample} who={who} onAnswered={loadRecap} onClosed={() => setMissedKey((k) => k + 1)} />
+      )}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
       <div className="st-block" hidden={paused || ended}>
         {sample && (
@@ -323,6 +327,9 @@ export default function StudentPanel() {
                 </li>
               ))}
             </ul>
+            {games !== null && !ended && (
+              <Missed lectureId={lectureId} sample={sample} refreshKey={missedKey} onAnswered={loadRecap} />
+            )}
             <Slips lectureId={lectureId} sample={sample} />
             {recap.length > 0 && (
               <div className="section">
