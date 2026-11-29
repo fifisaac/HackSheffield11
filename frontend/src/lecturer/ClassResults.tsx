@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
 import type { Fact, FactResult, GameType } from "../shared/contracts";
 import { type ClassResults, describeFact, loadClassResults, sourceLabel } from "./dashboard";
+import RevisitList from "./RevisitList";
 
 const REFRESH_MS = 10_000; // results update while the lecture goes on
 const STRUGGLING = 0.6; // under 60% right first time: worth going over again
@@ -114,6 +115,8 @@ export default function ClassResults({ lectureId }: { lectureId: string }) {
           </ul>
         )}
       </section>
+
+      <RevisitList facts={facts} results={dashboard.facts} />
 
       <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/release`}>Back to preview and release</Link>
     </section>
