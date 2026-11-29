@@ -10,7 +10,6 @@ const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
   odd_one_out: "Odd one out",
   sequence: "Put in order",
-  true_false: "True or false",
 };
 
 export default function ReleasePage() {
@@ -59,14 +58,14 @@ export default function ReleasePage() {
 
       <p aria-live="polite">{released} of {games.length} released to students</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
-      {games.length === 0 && notes.length === 0 && <p>No games were built. Check that you approved enough facts.</p>}
+      {games.length === 0 && notes.length === 0 && <p>No games were built: not enough checked facts of the right kinds.</p>}
       {notes.length > 0 && (
         <div className="rounded-lg border border-amber-600 bg-amber-50 p-3 text-amber-950">
           <p className="font-semibold">{games.length === 0 ? "No games were built" : "Not every game could be built"}</p>
           <ul className="mt-1 list-disc pl-5 text-sm">
             {notes.map((n) => <li key={n}>{n}</li>)}
           </ul>
-          <p className="mt-1 text-sm">Approve more facts of that kind, then build again from the approval screen.</p>
+          <p className="mt-1 text-sm">Use more facts of that kind on the Review facts page, then rebuild the games.</p>
         </div>
       )}
 

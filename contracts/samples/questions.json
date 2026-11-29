@@ -44,7 +44,7 @@
       "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20,
+    "seconds": 60,
     "stopped": false
   },
   {
@@ -84,7 +84,7 @@
       "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20,
+    "seconds": 60,
     "stopped": true
   },
   {
@@ -124,7 +124,7 @@
       "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20,
+    "seconds": 60,
     "stopped": false
   },
   {
@@ -174,7 +174,7 @@
       "ai_reviewed": true
     },
     "source": "slide",
-    "seconds": 20,
+    "seconds": 60,
     "stopped": false
   },
   {
@@ -216,7 +216,7 @@
       "ai_reviewed": true
     },
     "source": "speech",
-    "seconds": 20,
+    "seconds": 60,
     "stopped": false
   }
 ]

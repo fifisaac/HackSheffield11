@@ -115,7 +115,7 @@ class LoginIn(Model):
 # ---------- Games ----------
 # In every game the student gives each item one response, so one function marks them all.
 
-GameType = Literal["crossword", "odd_one_out", "sequence", "true_false"]
+GameType = Literal["crossword", "odd_one_out", "sequence"]  # true / false is asked as a live poll, not a game
 
 
 class Option(Model):
@@ -310,7 +310,7 @@ class CheckInQuestion(Model):
     feedback: Feedback
     check: QuestionCheck
     source: Literal["slide", "speech"] = "slide"  # speech: only ever suggested, never auto or Ask now
-    seconds: int = Field(default=20, ge=5)
+    seconds: int = Field(default=60, ge=5)  # a poll lasts max(this, POLL_SECONDS)
     stopped: bool = False  # the lecturer stopped a poll of it: never used again
 
 
@@ -447,7 +447,7 @@ class JoinSession(Model):
 
     lecture_id: str
     code: str  # 8 letters and digits without look-alikes, shown as XXXX-XXXX
-    join_url: str | None  # PUBLIC_URL + /join/CODE; None if PUBLIC_URL is not set
+    join_url: str | None  # PUBLIC_URL (or this laptop's network address) + /join/CODE
     joins_open: bool  # false after Stop new joins (guests already in stay)
     ended: bool  # the lecturer ended the lecture: guests can no longer use polls or games
     joined: int  # guests who joined with this code. A count only, never who.

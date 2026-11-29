@@ -8,10 +8,10 @@
 <x-connector class="join" head="end"></x-connector>
 <div class="step in" style="--i:2"><p class="stage">Check</p><p class="who">Code, then a reviewer agent</p><p class="what">Any quote not in its source is rejected. The reviewer passes, flags or rejects the rest.</p></div>
 <x-connector class="join" head="end"></x-connector>
-<div class="step human in" style="--i:3"><p class="stage">Approve</p><p class="who">The lecturer</p><p class="what">Approves, edits or rejects each fact beside its source. The pipeline waits here.</p></div>
+<div class="step human in" style="--i:3"><p class="stage">Approve</p><p class="who">Automatic, lecturer in charge</p><p class="what">Facts that pass both checks are used. The lecturer can hide or edit any of them; flagged facts wait for the lecturer.</p></div>
 <x-connector class="join" head="end"></x-connector>
-<div class="step in" style="--i:4"><p class="stage">Build</p><p class="who">Parallel builders</p><p class="what">Approved facts become games, validated before release.</p></div>
+<div class="step in" style="--i:4"><p class="stage">Build</p><p class="who">Parallel builders</p><p class="what">Checked facts become games and live questions, validated before use.</p></div>
 </div>
-<p class="in" style="--i:5">Speech catches what the slides leave out. Those facts go through the same check and approval.</p>
-<aside>About 40 seconds. Walk left to right. Stress two things: code, not a model, checks every quote against its source; and the yellow step is a deliberate human in the loop. Nothing is auto-approved.</aside>
+<p class="in" style="--i:5">Speech catches what the slides leave out. Those facts go through the same checks.</p>
+<aside>About 40 seconds. Walk left to right. Stress two things: code, not a model, checks every quote against its source; and the lecturer stays in charge: nothing a check is unsure about is used unless they approve it, and they can hide anything.</aside>
 </section>

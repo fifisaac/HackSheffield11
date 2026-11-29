@@ -18,14 +18,12 @@ const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
   odd_one_out: "Odd one out",
   sequence: "Put in order",
-  true_false: "True or false",
 };
 
 const COUNT_NOUN: Record<GameType, string> = {
   crossword: "clues",
   odd_one_out: "questions",
   sequence: "steps",
-  true_false: "statements",
 };
 
 // Games the lecturer launches appear within a few seconds, with a small "New game" note. No sound.

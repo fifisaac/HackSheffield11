@@ -12,7 +12,6 @@ from app.games.router import MIN_GROUP, MIN_STEPS, SHORT_OPTION, odd_pairings, s
 
 MAX_ODD = 8      # questions per odd one out game
 ODD_REUSE = 2    # questions one odd member may answer, each with a different three from a group of 4+
-MAX_CLAIMS = 10  # questions per true or false game
 MAX_STEPS = 10   # longer processes are too fiddly to put in order
 
 rng = random.SystemRandom()
@@ -107,19 +106,6 @@ async def sequence(lecture_id: str, facts: list[m.ProcessFact]) -> list[m.Game]:
     return games
 
 
-async def true_false(lecture_id: str, facts: list[m.ClaimFact]) -> list[m.Game]:
-    claims = rng.sample(facts, min(len(facts), MAX_CLAIMS))
-    options = [m.Option(id="true", text="True"), m.Option(id="false", text="False")]
-    items, key = [], {}
-    for f in claims:
-        item = m.Item(id=rid("t"), prompt=f.data.statement, options=options)
-        items.append(item)
-        key[item.id] = m.Answer(response="true" if f.data.is_true else "false", fact_id=f.id,
-                                explanation=f.data.explanation)
-    return [m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="true_false", title="True or false",
-                   items=items, key=key)]
-
-
 async def crossword(lecture_id: str, facts: list[m.DefinitionFact]) -> list[m.Game]:
     """Code chooses the words and places them so they interlock (B7). Words left out are logged."""
     entries, notes = cw.choose_words(facts)
@@ -153,6 +139,5 @@ async def crossword(lecture_id: str, facts: list[m.DefinitionFact]) -> list[m.Ga
 BUILDERS = {
     "odd_one_out": odd_one_out,
     "sequence": sequence,
-    "true_false": true_false,
     "crossword": crossword,
 }

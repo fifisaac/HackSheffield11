@@ -38,7 +38,7 @@ yes you your yours
 # Words that mark admin talk. A sentence with one and no covered fact is off-topic.
 _ADMIN = set("""
 exam exams assessment assessments coursework assignment assignments deadline deadlines due submit
-submission submissions grade grades graded marks marking mark homework quiz moodle blackboard
+submission submissions grade grades graded marks marking mark homework quiz
 attendance register timetable room rooms building lab labs tutorial tutorials seminar seminars
 office hours email emails announcement announcements break lunch toilet toilets microphone mic
 projector wifi recording recorded

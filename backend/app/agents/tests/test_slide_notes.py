@@ -1,3 +1,6 @@
+# Run from the repo root: .venv/bin/python backend/app/agents/tests/test_slide_notes.py
+import sys
+sys.path.insert(0, "backend")
 from app.agents.slide_notes import check_by_eye, why_hard
 from models import Slide
 

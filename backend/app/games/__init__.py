@@ -11,7 +11,7 @@ def _log(lecture_id: str, agent: str, message: str) -> None:
     db.add_event(m.Event(lecture_id=lecture_id, stage="building", agent=agent, message=message, at=db.now()))
 
 
-LABELS = {"odd_one_out": "odd one out", "sequence": "put in order", "true_false": "true or false", "crossword": "crossword"}
+LABELS = {"odd_one_out": "odd one out", "sequence": "put in order", "crossword": "crossword"}
 
 
 async def build_games(lecture_id: str, facts: list[m.Fact]) -> list[m.Game]:

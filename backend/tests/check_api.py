@@ -172,7 +172,7 @@ r = say(s3, "g_cross", z["id"], zkey["response"]); assert r["correct"] and r["tr
 print("crossword marking ok")
 
 # 3+ options: a hint naming the slide, one more try, then the answer and source. 2 options: 1 try.
-for gid in ("g_odd", "g_seq", "g_tf"):
+for gid in ("g_odd", "g_seq"):
     g = KEYS[gid]
     it, k = g["items"][0], g["key"][g["items"][0]["id"]]
     wrongs = [o["id"] for o in it["options"] if o["id"] != k["response"]]
@@ -226,7 +226,7 @@ assert res[xkey["fact_id"]] == {"fact_id": xkey["fact_id"], "attempts": 2, "corr
 assert res[zkey["fact_id"]] == {"fact_id": zkey["fact_id"], "attempts": 1, "correct": 0}, res  # right on the 2nd try does not count
 assert res[ykey["fact_id"]] == {"fact_id": ykey["fact_id"], "attempts": 1, "correct": 1}, res
 done = {g["game_id"]: g["completed"] for g in dash["games"] if g["game_id"] in KEYS}  # the sample games
-assert done == {"g_cross": 0, "g_odd": 1, "g_seq": 0, "g_tf": 0}, done  # g_odd has 2 items, both finished by student3
+assert done == {"g_cross": 0, "g_odd": 1, "g_seq": 0}, done  # g_odd has 2 items, both finished by student3
 
 # ---------- Pipeline and approval gate (B2) ----------
 # Stand-in agents with Person A's signatures. The test client finishes background work before it returns.
@@ -334,7 +334,6 @@ check(f"/api/facts/{ids[0]}", m.Fact, "patch", json={"approval": "approved"})
 assert check(NL + "/build", list[m.Game], "post").json() == []  # 1 claim is not enough for any game
 built_log = log_of(lid)
 assert ("building", "system", "Building games from 1 approved facts") in built_log, built_log
-assert ("building", "router", "Skipped true or false: needs 5 claims; found 1") in built_log, built_log
 assert stage(NL) == "ready" and built_log[-1][:2] == ("ready", "builder"), built_log
 check(NL + "/build", list[m.Game], "post")  # a rebuild from ready is allowed
 assert db.set_stage_if(lid, {"awaiting_approval", "ready"}, "building") is True
@@ -343,7 +342,7 @@ check(NL + "/build", None, "post", 409)  # already building
 db.set_stage(lid, "ready")
 real_build = builders.build_games
 async def sneaky(lecture_id, facts):  # a builder that uses a fact the lecturer has not approved
-    return [m.Game(game_id="g_bad", lecture_id=lecture_id, type="true_false", title="x",
+    return [m.Game(game_id="g_bad", lecture_id=lecture_id, type="sequence", title="x",
                    items=[m.Item(id="i1", prompt="p", options=[m.Option(id="true", text="True"), m.Option(id="false", text="False")])],
                    key={"i1": m.Answer(response="true", fact_id=ids[1])})]
 builders.build_games = sneaky
@@ -426,8 +425,8 @@ def independent_check(g, approved):
         assert a["response"] in {o["id"] for o in i["options"]}, (g["title"], i, a)
         assert len({o["id"] for o in i["options"]}) == len(i["options"]), i
 
-# 11 slide facts from the sample agents, all approved: odd one out and put in order are built;
-# true or false is skipped (4 slide claims); the crossword is built from the 5 definitions (B7).
+# 11 slide facts from the sample agents, all approved: odd one out and put in order are built,
+# and the crossword from the 5 definitions (B7). Claims make no game: live polls ask true or false.
 demo_facts = facts_of(DL)
 approve_all(DL)
 built = check(DL + "/build", list[m.Game], "post").json()
@@ -435,7 +434,7 @@ types = sorted(g["type"] for g in built)
 assert types == ["crossword", "odd_one_out", "sequence"], types
 glog = log_of(demo)
 assert ("building", "router", "Building odd one out, put in order, crossword") in glog, glog
-assert ("building", "router", "Skipped true or false: needs 5 claims; found 4") in glog, glog
+assert not any("true or false" in msg for _, a, msg in glog if a in ("router", "builder")), "there is no true or false game"
 assert not any(a == "router" and "crossword" in msg and msg.startswith("Skipped") for _, a, msg in glog), glog
 for g in built:
     independent_check(g, set(demo_facts))
@@ -460,7 +459,7 @@ for i in seq["items"]:
     assert [o["text"] for o in i["options"]] == [f"Step {n}" for n in range(1, len(steps) + 1)]
 print("odd one out and put in order built ok")
 
-# A spoken claim makes 5, so a rebuild adds true or false; released games are kept, unreleased replaced.
+# A rebuild after a spoken claim: still no true or false game; released games are kept, unreleased replaced.
 check(f"/api/games/{odd['game_id']}", m.Game, "patch", json={"released": True})
 check(DL + "/audio", list[m.TranscriptSegment], "post", files={"file": ("a.mp3", b"audio")})
 spoken_fact = next(f for f in facts_of(DL).values() if f["source"]["kind"] == "speech")
@@ -469,14 +468,8 @@ check(f"/api/facts/{spoken_fact['id']}", m.Fact, "patch", json={"approval": "app
 rebuilt = check(DL + "/build", list[m.Game], "post").json()
 ids_now = {g["game_id"] for g in rebuilt}
 assert odd["game_id"] in ids_now and seq["game_id"] not in ids_now, "released kept, unreleased replaced"
-assert sorted(g["type"] for g in rebuilt) == ["crossword", "odd_one_out", "odd_one_out", "sequence", "true_false"], rebuilt
-tf = next(g for g in rebuilt if g["type"] == "true_false")
-independent_check(tf, set(facts_of(DL)))
-assert "Edited by the lecturer: TCP slows down on packet loss." in [i["prompt"] for i in tf["items"]], "edited text must be used"
-for i in tf["items"]:
-    claim_fact = facts_of(DL)[tf["key"][i["id"]]["fact_id"]]
-    assert tf["key"][i["id"]]["response"] == ("true" if claim_fact["data"]["is_true"] else "false")
-    assert tf["key"][i["id"]]["explanation"] == claim_fact["data"]["explanation"]
+assert sorted(g["type"] for g in rebuilt) == ["crossword", "odd_one_out", "odd_one_out", "sequence"], rebuilt
+assert facts_of(DL)[spoken_fact["id"]]["data"]["statement"].startswith("Edited by the lecturer"), "the edit is kept for check-ins"
 print("rebuild ok")
 
 # Unapproved and rejected facts never reach a game.
@@ -503,8 +496,7 @@ def claims(n): return [mk(f"c{k}", "claim", {"statement": f"s{k}", "is_true": k 
 def words(*terms): return [mk(f"d{k}", "definition", {"term": t, "meaning": "m"}) for k, t in enumerate(terms)]
 def cats(*groups): return [mk("k", "category", {"title": "T", "categories": [{"name": f"G{n}", "members": g} for n, g in enumerate(groups)]})]
 route = game_router.route
-assert "true_false" not in route(claims(4)).build and route(claims(4)).skipped["true_false"] == "needs 5 claims; found 4"
-assert "true_false" in route(claims(5)).build
+assert "true_false" not in route(claims(10)).build and "true_false" not in route(claims(10)).skipped, "no true or false game"
 assert "odd_one_out" not in route(cats(["a", "b"], ["c"])).build, "2 members is not enough"
 assert "odd_one_out" in route(cats(["a", "b", "c"], ["d"])).build
 assert "odd_one_out" not in route(cats(["a", "b", "c"], ["A "])).build, "a member in both groups cannot be the odd one"
@@ -512,7 +504,7 @@ assert "sequence" not in route(claims(1)).build and "found none" in route(claims
 assert "crossword" not in route(words("Port", "Segment", "Latency", "TCP/IP", "Throughput")).build, "terms with symbols do not count"
 assert "crossword" in route(words("Port", "Segment", "Latency", "Round trip", "Throughput")).build, "joined two-word terms count"
 assert "crossword" in route(words("Port", "Segment", "Latency", "Delay", "Throughput")).build
-assert route([]).skipped.keys() == {"odd_one_out", "sequence", "true_false", "crossword"}
+assert route([]).skipped.keys() == {"odd_one_out", "sequence", "crossword"}
 print("router rules ok")
 
 # One builder failing does not stop the others; a game that fails the checks is dropped.
@@ -524,7 +516,7 @@ async def broken_odd(lecture_id, facts):
 game_builders.BUILDERS["sequence"], game_builders.BUILDERS["odd_one_out"] = boom, broken_odd
 after = check(DL + "/build", list[m.Game], "post").json()
 game_builders.BUILDERS["sequence"], game_builders.BUILDERS["odd_one_out"] = real_seq, real_odd
-assert sorted(g["type"] for g in after if not g["released"]) == ["true_false"], after  # 2 definitions are not approved here
+assert sorted(g["type"] for g in after if not g["released"]) == [], after  # both builders failed; 2 definitions are not approved here
 glog = [msg for _, agent, msg in log_of(demo) if agent == "builder"]
 assert "Could not build put in order: RuntimeError: model unavailable" in glog, glog
 assert any(msg.startswith("Dropped odd one out") and "answer is not one of its options" in msg for msg in glog), glog

@@ -1,11 +1,13 @@
-"""Pipeline stages and the approval gate (B2).
+"""Pipeline stages (B2).
 
-    uploaded -> extracting -> reviewing -> awaiting_approval   (runs in the background after upload)
-    awaiting_approval or ready -> building -> ready            (only when the lecturer builds)
+    uploaded -> extracting -> reviewing -> building -> ready    (runs in the background after upload)
+    awaiting_approval or ready -> building -> ready             (a rebuild, or a lecture uploaded
+                                                                 before facts were approved automatically)
 
 Every step is written to the lecture's event log, which is also the live progress stream.
 Agent output is untrusted: it is checked against models.py, every fact is forced to pending
-(only the lecturer approves), and every fact and transcript segment gets a fresh unique id.
+(then approved only if the reviewer and the grounding check both pass it; the lecturer can
+change any decision), and every fact and transcript segment gets a fresh unique id.
 """
 
 import asyncio

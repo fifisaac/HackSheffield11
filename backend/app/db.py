@@ -133,6 +133,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "lecturer_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(lectures)")}:
         conn.execute("ALTER TABLE lectures ADD COLUMN lecturer_id TEXT")
     conn.execute("UPDATE lectures SET lecturer_id = ? WHERE lecturer_id IS NULL", (DEMO_LECTURER,))
+    # The true / false game was removed (live polls ask true or false instead): drop stored ones.
+    conn.execute("DELETE FROM games WHERE json_extract(doc, '$.type') = 'true_false'")
 
 
 def _seed(conn: sqlite3.Connection) -> None:

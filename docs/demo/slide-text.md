@@ -1,9 +1,8 @@
 # Slide text (draft, for the live deck)
 
-## Fix first: the approval wording is no longer true
-The deck says "Nothing is auto-approved" and "the lecturer approves each one". Since PR 92,
-facts that pass the reviewer and the code check are approved automatically. Either change the
-slides or change the app. This is a team decision.
+## Approval wording (fixed in the deck, 29 Nov)
+Facts that pass the reviewer and the code check are approved automatically; flagged ones wait for the
+lecturer, who can hide or edit any fact. The "How it works", "Idea" and "Live demo" slides now say so.
 
 Wording that matches the app today:
 - "Two checks, one by an agent and one by code, before a fact can be used. The lecturer can hide or edit any of them."
