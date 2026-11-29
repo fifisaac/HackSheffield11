@@ -49,8 +49,14 @@ Return facts of these types:
   binding and dynamic binding), a problem an example shows (e.g. shadowing, a
   dangling pointer), and each kind of thing a table describes (e.g. stack, heap).
   The term is letters only (spaces or a hyphen are fine, no digits or symbols), at
-  most 15 letters, e.g. "Closure", "Scope", "Garbage collection". The meaning must
-  not contain the term or any form of its words.
+  most 15 letters not counting spaces, e.g. "Closure", "Scope", "Stack frame".
+  Count the letters of every term: "Reference counting" (17) and "Garbage
+  collection" (17) are too long. Use the singular ("Dangling pointer", not
+  "Dangling pointers"). If a name is too long, use a shorter name the slides also
+  use for the same concept; only if there is none, make claims about it instead.
+  Never give a term over 15 letters. Most slides that teach name at least one
+  concept, so expect about one definition per teaching slide. The meaning must not
+  contain the term or any form of its words.
 - process (put in order): only where the order really matters, such as the stages
   of something or what happens first, next and last. At least 3 steps. Each step is
   a short action of at most 8 words, e.g. "Push a new scope on block entry"; drop
@@ -440,7 +446,8 @@ def shortfall(facts: list[Fact], by_number: dict[int, Slide] | None = None) -> d
 
 
 _ASK = {
-    "definition": "more definitions. Each term is letters only (spaces or a hyphen are fine), at most 15 letters",
+    "definition": "more definitions. Each term is letters only (spaces or a hyphen are fine), at most 15 letters "
+                  "not counting spaces (count them), in the singular; skip a concept whose name is longer",
     "claim": "more claims, some true and some false",
     "category": "more categories with one group of 3 or more members and at least one other group; "
                 "members are short names of 1 to 4 words, never whole sentences",
