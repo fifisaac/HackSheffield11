@@ -87,8 +87,9 @@ const MODES = ["auto_and_suggestions", "suggestions_only", "off"] as const;
 const PACES = ["normal", "demo"] as const;
 export const rememberedMode = (id: string) => remembered<PollMode>(`live-mode:${id}`, MODES, "auto_and_suggestions");
 export const rememberMode = (id: string, mode: PollMode) => remember(`live-mode:${id}`, mode);
-export const rememberedPace = () => remembered<Pace>("live-pace", PACES, "normal");
-export const rememberPace = (pace: Pace) => remember("live-pace", pace);
+// Demo by default (the hackathon demo); a new key so an old "normal" choice is not remembered.
+export const rememberedPace = () => remembered<Pace>("live-pace-v2", PACES, "demo");
+export const rememberPace = (pace: Pace) => remember("live-pace-v2", pace);
 
 // ---------- The live socket ----------
 
