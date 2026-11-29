@@ -193,4 +193,13 @@ os.environ.pop("GEMINI_API_KEY")
 try: asyncio.run(ex.extract_facts("l", slides)); print("FAIL")
 except RuntimeError as e: assert "GEMINI_API_KEY" in str(e)
 print("OK  no OpenRouter key -> Gemini with the same prompt and schema; busy models retried; no keys -> error")
+# symbols and ligatures as they come out of maths and logic slides
+for slide_text, quote in [
+    ("The ﬁrst rule: if x₁ ≤ x₂ then f is monotone.", "The first rule: if x1 <= x2 then f is monotone."),
+    ("De­Morgan: ¬(P ∧ Q) ⇔ ¬P ∨ ¬Q", "DeMorgan: ¬(P ∧ Q) <=> ¬P ∨ ¬Q"),
+    ("A 𝐷𝐹​𝐴 has finitely many states", "A DFA has finitely many states"),
+]:
+    assert ex.snap(quote, slide_text) == slide_text, (quote, ex.snap(quote, slide_text))
+assert ex.snap("x1 >= x2", "x₁ ≤ x₂") is None
+print("OK  symbols, ligatures, subscripts and invisible characters still match; the exact slide text is returned")
 print("ALL PASSED")
