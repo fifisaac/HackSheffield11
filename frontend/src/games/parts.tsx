@@ -5,25 +5,19 @@ import { secondaryButton } from "./ui";
 
 type Tone = "right" | "wrong" | "shown" | "info";
 
-const TONES: Record<Tone, { box: string; badge: string; mark: string }> = {
-  right: { box: "border-emerald-200 bg-emerald-50", badge: "bg-emerald-600 text-white", mark: "✓" },
-  wrong: { box: "border-rose-200 bg-rose-50", badge: "bg-rose-600 text-white", mark: "✗" },
-  shown: { box: "border-amber-200 bg-amber-50", badge: "bg-amber-500 text-white", mark: "!" },
-  info: { box: "border-slate-200 bg-slate-50", badge: "bg-slate-400 text-white", mark: "i" },
-};
+const MARKS: Record<Tone, string> = { right: "✓", wrong: "✗", shown: "!", info: "i" };
 
 /** The box under a question once the student has answered. The mark is decoration; the title says it in words. */
 export function ResultBox({ tone, title, children }: { tone: Tone; title: ReactNode; children?: ReactNode }) {
-  const t = TONES[tone];
   return (
-    <div data-result className={`mt-3 rounded-lg border px-3 py-2.5 text-sm text-slate-700 ${t.box}`}>
-      <p className="flex items-center gap-2 font-semibold text-slate-900">
-        <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-xs ${t.badge}`}>
-          {t.mark}
+    <div data-result className={`result result-${tone}`}>
+      <p className="result-title">
+        <span aria-hidden className="result-mark">
+          {MARKS[tone]}
         </span>
         {title}
       </p>
-      {children && <div className="mt-1.5 space-y-2 pl-7">{children}</div>}
+      {children && <div className="result-body">{children}</div>}
     </div>
   );
 }
@@ -39,9 +33,9 @@ export function ProgressBar({ done, total, label }: { done: number; total: numbe
       aria-valuemax={total}
       aria-valuenow={done}
       aria-valuetext={`${done} of ${total}`}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
+      className="progress"
     >
-      <div className="h-full rounded-full bg-indigo-500" style={{ width: `${percent}%` }} />
+      <div className="progress-fill" style={{ width: `${percent}%` }} />
     </div>
   );
 }
@@ -64,19 +58,19 @@ export function ScoreCard({
 }) {
   const line = score === total ? "Every one right. Nice work." : score === 0 ? "Worth another look at the slides." : "Good going.";
   return (
-    <div data-score className="rounded-xl border border-slate-200 bg-gradient-to-b from-indigo-50/70 to-white px-4 py-5 text-center">
-      <p ref={headingRef} tabIndex={-1} className="outline-none">
-        <span className="block text-3xl font-semibold tracking-tight text-slate-900">
+    <div data-score className="score-card">
+      <p ref={headingRef} tabIndex={-1} className="no-outline">
+        <span className="score-big">
           {score}
-          <span className="text-slate-400">/{total}</span>
+          <span className="score-of">/{total}</span>
         </span>
-        <span className="mt-1 block text-sm text-slate-600">
+        <span className="score-line">
           {noun} right. {line}
         </span>
       </p>
-      {detail && <div className="mt-3 text-left text-sm">{detail}</div>}
+      {detail && <div className="score-detail">{detail}</div>}
       {onReview && (
-        <button type="button" onClick={onReview} className={`${secondaryButton} mt-4`}>
+        <button type="button" onClick={onReview} className={`${secondaryButton} score-review`}>
           Look back over your answers
         </button>
       )}

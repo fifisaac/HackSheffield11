@@ -1,0 +1,51 @@
+/* same order as tailwind, whichever file loads first */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .login {
+    max-width: 24rem;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .login h1 {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 6px;
+    font-family: var(--serif);
+    font-weight: 700;
+  }
+  .login label {
+    display: block;
+    font-weight: 600;
+  }
+  .login input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 4px;
+    border: 1.5px solid var(--ink);
+    border-radius: 0;
+    padding: 8px 10px;
+    font-size: 1rem;
+    font-weight: 400;
+  }
+  .login .btn {
+    align-self: flex-start;
+    border-radius: 0;
+    padding: 8px 18px;
+  }
+  .note {
+    color: var(--faded);
+  }
+  .login .note {
+    font-size: 0.875rem;
+  }
+  .note a {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .error {
+    color: var(--bad);
+  }
+}

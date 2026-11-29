@@ -9,6 +9,7 @@ import re
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from app.agents.slide_notes import why_hard
 from models import Slide
 
 _SPACES = re.compile(r"[ \t ]+")
@@ -19,6 +20,24 @@ def _clean(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
     lines = (_SPACES.sub(" ", line).strip() for line in text.split("\n"))
     return "\n".join(line for line in lines if line)
+
+
+def _keep_layout(text: str) -> str:
+    """For code slides: keeps indentation, which carries meaning. Drops blank lines and the
+    margin every line shares."""
+    lines = [line.rstrip() for line in text.replace("\r", "").replace("\x00", "").split("\n") if line.strip()]
+    margin = min((len(line) - len(line.lstrip()) for line in lines), default=0)
+    return "\n".join(line[margin:] for line in lines)
+
+
+def _page_text(page) -> str:
+    text = _clean(page.extract_text() or "")
+    if why_hard(text) != "code":
+        return text
+    try:
+        return _keep_layout(page.extract_text(extraction_mode="layout") or "") or text
+    except Exception:  # layout mode is less forgiving than the plain one
+        return text
 
 
 def parse_slides(pdf: bytes) -> list[Slide]:
@@ -39,7 +58,7 @@ def parse_slides(pdf: bytes) -> list[Slide]:
     texts: list[str] = []
     for page in pages:
         try:
-            texts.append(_clean(page.extract_text() or ""))
+            texts.append(_page_text(page))
         except Exception:  # one broken page should not lose the rest of the deck
             texts.append("")
     texts = _drop_repeated_lines(texts)

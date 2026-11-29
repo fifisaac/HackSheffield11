@@ -14,34 +14,26 @@ function Nav() {
   const { pathname } = useLocation();
   const user = check?.user;
   if (pathname.startsWith("/join/")) return null; // the join screen stands alone
-  if (sample) {
-    return (
-      <nav className="mb-6 flex gap-4 underline">
-        <Link to="/login">Log in</Link>
-        <Link to="/lecturer">Lecturer</Link>
-        <Link to="/student">Student</Link>
-      </nav>
-    );
-  }
   return (
-    <nav className="mb-6 flex items-center gap-4">
-      {user?.lecture_id ? (
+    <nav className="topbar">
+      <span className="brand">Lecture Games</span>
+      {sample ? (
+        <>
+          <Link to="/login">Log in</Link>
+          <Link to="/lecturer">Lecturer</Link>
+          <Link to="/student">Student</Link>
+        </>
+      ) : user?.lecture_id ? (
         // A guest who joined by QR code: anonymous, one lecture, no logging out (they would need to scan again).
-        <span className="ml-auto rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-600">Anonymous</span>
+        <span className="who">Anonymous</span>
       ) : user ? (
         <>
-          <Link className="underline" to={homeFor(user.role)}>
-            Home
-          </Link>
-          <span className="ml-auto text-gray-600">{user.display_name}</span>
-          <button className="underline" onClick={logout}>
-            Log out
-          </button>
+          <Link to={homeFor(user.role)}>Home</Link>
+          <span className="who">{user.display_name}</span>
+          <button onClick={logout}>Log out</button>
         </>
       ) : (
-        <Link className="underline" to="/login">
-          Log in
-        </Link>
+        <Link to="/login">Log in</Link>
       )}
     </nav>
   );
@@ -52,8 +44,8 @@ function Nav() {
 export default function App() {
   return (
     <SessionProvider>
-      <main className="mx-auto max-w-3xl p-4">
-        <Nav />
+      <Nav />
+      <main className="page">
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<LoginPage />} />

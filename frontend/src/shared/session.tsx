@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
+import "../login/login.css";
 import { api } from "./api";
 import type { User } from "./contracts";
 
@@ -58,9 +59,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 }
 
-const Waiting = () => <p className="text-gray-600">Checking your login...</p>;
+const Waiting = () => <p className="note">Checking your login...</p>;
 const Unreachable = () => (
-  <p role="alert" className="text-red-700">
+  <p role="alert" className="error">
     Could not reach the server. Please try again.
   </p>
 );

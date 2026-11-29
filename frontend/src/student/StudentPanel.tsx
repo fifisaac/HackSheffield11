@@ -1,16 +1,17 @@
+import "./student.css";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
-import { GameIcon } from "../games/icons";
 import { burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
 import { StreakBadge, useStreak } from "../games/streak";
-import { focusRing, quietButton } from "../games/ui";
+import { quietButton } from "../games/ui";
 import type { GameType, ItemProgress, PollRecap, StudentGame, StudentLecture } from "../shared/contracts";
 import { useSession } from "../shared/session";
 import { answer, getGames, getProgress, getRecap, getStatus, isFinished, openGame } from "./data";
 import LivePoll from "./LivePoll";
 import LoadError from "./LoadError";
+import Slips from "./Slips";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -217,69 +218,58 @@ export default function StudentPanel() {
 
   return (
     <aside
-      className="max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm text-slate-700 shadow-sm"
+      className="st-panel"
       aria-label="Lecture games"
     >
-      <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-        {!guest && <Link
-          to="/student"
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}
-          aria-label="All lectures"
-        >
-          <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75">
-            <path d="M10 3.5L5.5 8l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </Link>}
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-wide text-indigo-600">
+      <header className="st-head">
+        {!guest && <Link to="/student" className="textlink focus-ring">← Lectures</Link>}
+        <div className="st-grow">
+          <p className="st-state">
             {status?.live && !ended && <LiveDot />}
             {ended ? "Lecture finished" : status?.live ? "Live lecture" : "Lecture"}
-            {guest && <span className="font-medium normal-case tracking-normal text-slate-400">· Anonymous</span>}
+            {guest && <span className="note">· Anonymous</span>}
           </p>
-          <h1 className="truncate font-semibold text-slate-900">{title || "Lecture"}</h1>
+          <h1 className="st-title">{title || "Lecture"}</h1>
         </div>
         {!ended && <button
           type="button"
           onClick={togglePause}
-          className={`inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 ${focusRing}`}
+          className="btn-plain focus-ring"
         >
-          <svg aria-hidden viewBox="0 0 12 12" className="h-3 w-3" fill="currentColor">
-            {paused ? <path d="M3.5 2.2v7.6L9.8 6z" /> : <path d="M3 2h2v8H3zM7 2h2v8H7z" />}
-          </svg>
           {paused ? "Resume" : "Pause"}
         </button>}
       </header>
 
       {ended && (
-        <div className="space-y-4 p-4">
-          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white px-4 py-5 text-center">
-            <p className="text-lg font-semibold text-slate-900">Lecture finished. Thanks for taking part!</p>
-            <p className="mt-1 text-slate-600">Here is what you answered. Only you can see this.</p>
+        <div className="st-block">
+          <div className="st-finished">
+            <p className="st-strong">Lecture finished. Thanks for taking part!</p>
+            <p className="note">Here is what you answered. Only you can see this.</p>
           </div>
           <Recap items={recap} />
         </div>
       )}
 
       {!ended && paused && (
-        <p className="px-4 py-4 text-center text-xs text-slate-500">Paused. Nothing will change until you resume. Questions from your lecturer still appear.</p>
+        <p className="note">Paused. Nothing will change until you resume. Questions from your lecturer still appear.</p>
       )}
       {/* Live questions show even while paused: the lecturer is asking. Only once we know whether
           the server is there, so sample mode gets the sample poll and real mode never does. */}
       {games !== null && !ended && <LivePoll lectureId={lectureId} sample={sample} who={who} onAnswered={loadRecap} />}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
-      <div className="p-4" hidden={paused || ended}>
+      <div className="st-block" hidden={paused || ended}>
         {sample && (
-          <p className="mb-3 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Showing sample data.</p>
+          <p className="note">Showing sample data.</p>
         )}
 
         {open && Game ? (
           <div>
-            <div className="mb-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setOpen(null)} className={`${quietButton} shrink-0`}>
+            <div className="st-gamehead">
+              <div className="st-row">
+                <button type="button" onClick={() => setOpen(null)} className={quietButton}>
                   ← Games
                 </button>
-                <h2 ref={gameHeading} tabIndex={-1} className="min-w-0 flex-1 truncate text-right font-semibold text-slate-900 outline-none">
+                <h2 ref={gameHeading} tabIndex={-1} className="st-gametitle">
                   {open.title}
                 </h2>
                 <StreakBadge streak={streak} />
@@ -287,72 +277,55 @@ export default function StudentPanel() {
               <ProgressBar done={done} total={open.items.length} label={`${open.title}: finished`} />
             </div>
             {progress === null ? (
-              <p className="py-6 text-center text-slate-400">Loading…</p>
+              <p className="note">Loading…</p>
             ) : (
               <Game key={open.game_id} game={open} progress={progress} onAnswer={onAnswer} />
             )}
           </div>
         ) : (
           <>
-            {error ? <LoadError error={error} /> : games === null && <p className="py-6 text-center text-slate-400">Loading…</p>}
+            {error ? <LoadError error={error} /> : games === null && <p className="note">Loading…</p>}
             {newGame && (
-              <p role="status" className="mb-3 flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-800 ring-1 ring-indigo-100">
-                <span aria-hidden>✦</span> {newGame}
-                <button type="button" className={`${quietButton} ml-auto text-xs`} onClick={() => setNewGame(null)}>Hide</button>
+              <p role="status" className="st-new">
+                {newGame}
+                <button type="button" className={`${quietButton} st-end`} onClick={() => setNewGame(null)}>Hide</button>
               </p>
             )}
             {games?.length === 0 && <Waiting title={title} live={!!status?.live} />}
             {allDone && (
               <div
                 ref={allDoneRef}
-                className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-indigo-50 px-3 py-3"
+                className="st-alldone"
               >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-emerald-600 shadow-sm">
-                  <svg aria-hidden viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6 3.5h8v4a4 4 0 0 1-8 0zM6 5H3.5a2.5 2.5 0 0 0 3 2.9M14 5h2.5a2.5 2.5 0 0 1-3 2.9M10 11.5v3M7 16.5h6" />
-                  </svg>
-                </span>
-                <p className="text-sm">
-                  <span className="block font-semibold text-slate-900">All {games!.length} games done.</span>
-                  <span className="text-slate-600">Great work. You can look back over any of them.</span>
+                <p className="st-strong">
+                  <span>All {games!.length} games done.</span>
+                  <span> Great work. You can look back over any of them.</span>
                 </p>
               </div>
             )}
-            <ul ref={listRef} className="space-y-2">
+            <ul ref={listRef} className="st-games">
               {games?.map((g) => (
                 <li key={g.game_id}>
                   <button
                     type="button"
                     onClick={() => play(g)}
                     data-game={g.game_id}
-                    className={`group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left shadow-sm transition-colors duration-150 hover:border-indigo-300 hover:bg-indigo-50/40 motion-reduce:transition-none ${focusRing}`}
+                    className="st-game focus-ring"
                   >
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
-                      <GameIcon type={g.type} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-slate-900">{g.title}</span>
-                      <span className="block text-xs text-slate-500">
+                    <span className="st-grow">
+                      <span className="st-name">{g.title}</span>
+                      <span className="note">
                         {LABELS[g.type]} · {g.items.length} {COUNT_NOUN[g.type]}
                       </span>
                     </span>
                     <RowStatus finished={finishedIn(g)} total={g.items.length} loaded={g.game_id in progressById} />
-                    <svg
-                      aria-hidden
-                      viewBox="0 0 16 16"
-                      className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-indigo-500"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.75"
-                    >
-                      <path d="M6 3.5L10.5 8 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
                   </button>
                 </li>
               ))}
             </ul>
+            <Slips lectureId={lectureId} sample={sample} />
             {recap.length > 0 && (
-              <div className="mt-5">
+              <div className="section">
                 <Recap items={recap} />
               </div>
             )}
@@ -366,25 +339,22 @@ export default function StudentPanel() {
 /** A small pulsing green dot: the lecture is live. */
 function LiveDot() {
   return (
-    <span className="relative flex h-2 w-2" aria-hidden>
-      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
-      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-    </span>
+    <span className="st-dot" aria-hidden />
   );
 }
 
 /** No game launched (games are optional): what to do while waiting for the lecturer's questions. */
 function Waiting({ title, live }: { title: string; live: boolean }) {
   return (
-    <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white px-4 py-6 text-center">
-      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">You're in</p>
-      <p className="mt-1 text-lg font-semibold text-slate-900">{title || "Your lecture"}</p>
-      <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
-        {live ? <><LiveDot /> Live now</> : <><span className="h-2 w-2 rounded-full bg-slate-300" aria-hidden /> Waiting for your lecturer</>}
+    <div className="st-waiting">
+      <p className="st-state">You're in</p>
+      <p className="st-strong">{title || "Your lecture"}</p>
+      <p className="st-state">
+        {live ? <><LiveDot /> Live now</> : <><span className="st-dot st-dot-off" aria-hidden /> Waiting for your lecturer</>}
       </p>
-      <p className="mt-4 text-slate-700">Keep this page open. Questions from your lecturer will pop up here.</p>
-      <p className="mt-3 text-xs text-slate-500">
-        <strong className="font-semibold text-slate-700">You're anonymous.</strong> Your lecturer only sees class totals.
+      <p className="st-line">Keep this page open. Questions from your lecturer will pop up here.</p>
+      <p className="note">
+        <strong>You're anonymous.</strong> Your lecturer only sees class totals.
       </p>
     </div>
   );
@@ -393,29 +363,29 @@ function Waiting({ title, live }: { title: string; live: boolean }) {
 /** The student's own answered polls: the question, their answer, the right answer and why. */
 function Recap({ items }: { items: PollRecap[] }) {
   if (!items.length) {
-    return <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-slate-500">You did not answer any questions this time.</p>;
+    return <p className="note">You did not answer any questions this time.</p>;
   }
   const right = items.filter((r) => r.correct).length;
   return (
     <section aria-labelledby="recap-heading">
-      <div className="mb-2 flex items-baseline justify-between">
-        <h2 id="recap-heading" className="font-semibold text-slate-900">Your answers</h2>
-        <span className="text-xs text-slate-500">{right} of {items.length} right</span>
+      <div className="st-row">
+        <h2 id="recap-heading" className="st-strong">Your answers</h2>
+        <span className="note st-end">{right} of {items.length} right</span>
       </div>
-      <ol className="space-y-2">
+      <ol className="st-recap">
         {items.map((r) => (
-          <li key={r.poll_id} className={`rounded-xl border px-3 py-3 ${r.correct ? "border-emerald-200 bg-emerald-50/50" : "border-slate-200 bg-white"}`}>
-            <p className="font-medium text-slate-900">{r.prompt}</p>
-            <p className="mt-1.5">
-              <span className="text-slate-500">You said: </span>
-              <span className={r.correct ? "font-medium text-emerald-800" : "font-medium text-rose-800"}>
+          <li key={r.poll_id} className={r.correct ? "st-right" : undefined}>
+            <p className="st-strong">{r.prompt}</p>
+            <p>
+              <span className="note">You said: </span>
+              <span className={r.correct ? "st-good" : "st-bad"}>
                 {r.your_answer} {r.correct ? "✓" : "✗"}
               </span>
             </p>
             {!r.correct && (
-              <p><span className="text-slate-500">Right answer: </span><span className="font-medium text-emerald-800">{r.right_answer}</span></p>
+              <p><span className="note">Right answer: </span><span className="st-good">{r.right_answer}</span></p>
             )}
-            <p className="mt-1.5 text-slate-600">{r.explanation}</p>
+            <p className="note">{r.explanation}</p>
           </li>
         ))}
       </ol>
@@ -428,13 +398,13 @@ function RowStatus({ finished, total, loaded }: { finished: number; total: numbe
   if (!loaded || finished === 0) return null;
   if (finished >= total) {
     return (
-      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+      <span className="st-good">
         ✓ Done
       </span>
     );
   }
   return (
-    <span className="shrink-0 text-xs font-medium text-slate-500">
+    <span className="note">
       {finished}/{total}
       <span className="sr-only"> done</span>
     </span>

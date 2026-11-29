@@ -68,6 +68,27 @@ def progress(game_id: str, user: m.User = Depends(student_user)) -> list[m.ItemP
     return out
 
 
+@router.get("/student/lectures/{lecture_id}/slips", response_model=list[m.Slip])
+def slips(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.Slip]:
+    """This student's own missed items. Only finished ones, so no answer is given away early."""
+    lecture_access(user, lecture_id)
+    out = []
+    for game in db.get_games(lecture_id, released_only=True):
+        tries: dict[str, list[m.Attempt]] = {}
+        for a in db.get_attempts(game.game_id, user.id):  # oldest first
+            tries.setdefault(a.item_id, []).append(a)
+        for item in game.items:
+            mine, key = tries.get(item.id), game.key.get(item.id)
+            if not mine or key is None or mine[0].correct or not marking.is_finished(item, mine):
+                continue
+            words = next((o.text for o in item.options if o.id == key.response), key.response)
+            if game.type == "sequence":
+                words = f"Step {words}" if words.isdigit() else words
+            out.append(m.Slip(game_id=game.game_id, item_id=item.id, prompt=item.prompt, answer=words,
+                              explanation=key.explanation, source=marking.source_of(key)))
+    return out
+
+
 # ---------- Live check-ins (B8) ----------
 # A student answers once and only then sees the answer, the explanation and (Why?) the feedback.
 

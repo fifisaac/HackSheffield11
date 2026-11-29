@@ -40,13 +40,14 @@ export function loadBuildNotes(lectureId: string): Promise<string[]> {
 export function buildNotes(events: PipelineEvent[]): string[] {
   let start = -1; // the latest build only: a rebuild logs its own skips
   events.forEach((e, i) => { if (e.agent === "system" && e.message.startsWith("Building games")) start = i; });
-  if (start < 0) return [];
-  return events
+  const byEye = events.filter((e) => e.agent === "parser" && e.message.startsWith("Check by eye:")).slice(-1).map((e) => e.message);
+  if (start < 0) return byEye;
+  return byEye.concat(events
     .slice(start + 1)
     .filter((e) =>
       (e.agent === "router" && e.message.startsWith("Skipped ")) ||
       (e.agent === "builder" && /^(Could not build|Dropped) /.test(e.message)))
-    .map((e) => e.message.replace(/^Skipped ([^:]+): /, (_, game: string) => `No ${game}: `));
+    .map((e) => e.message.replace(/^Skipped ([^:]+): /, (_, game: string) => `No ${game}: `)));
 }
 
 export async function setReleased(game: Game, released: boolean): Promise<Game> {
@@ -56,7 +57,7 @@ export async function setReleased(game: Game, released: boolean): Promise<Game> 
 
 // Same rules as the server (backend/models.py): typed answers get 3 tries, items with options get 1.
 const TYPED_TRIES = 3;
-const CHOICE_TRIES = 1;
+const CHOICE_TRIES = 2;
 
 /**
  * Marks a preview answer in the browser. Only the lecturer's screen has the key,
@@ -72,15 +73,15 @@ export function markPreview(
   const item = game.items.find((i) => i.id === itemId);
   const key = game.key[itemId];
   if (!item || !key) throw new Error("Unknown item");
-  const allowed = item.options.length ? CHOICE_TRIES : TYPED_TRIES;
+  const allowed = item.options.length === 0 ? TYPED_TRIES : item.options.length > 2 ? CHOICE_TRIES : 1;
   const correct = response.trim().toLowerCase() === key.response.trim().toLowerCase();
   const tries_left = correct ? 0 : Math.max(0, allowed - triesUsed - 1);
   const finished = correct || tries_left === 0;
   const source = sources.get(key.fact_id) ?? null;
   let hint: string | null = null;
-  if (!finished && tries_left === 1) {
+  if (!finished && (item.options.length > 0 || tries_left === 1)) {
     const where = source?.kind === "slide" ? `See slide ${source.ref}.` : "The lecturer said this aloud.";
-    hint = `Starts with ${key.response.trim().charAt(0).toUpperCase()}. ${where}`;
+    hint = item.options.length > 0 ? where : `Starts with ${key.response.trim().charAt(0).toUpperCase()}. ${where}`;
   }
   return {
     correct,

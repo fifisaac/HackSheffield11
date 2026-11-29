@@ -51,14 +51,14 @@ export default function DashboardPage() {
   const onStage = useCallback((stage: Lecture["stage"]) => setLecture((l) => (l && l.stage !== stage ? { ...l, stage } : l)), []);
 
   return (
-    // The app frame is 48rem wide; this page needs more room, so it widens itself from the middle.
-    <div className="relative left-1/2 w-[min(78rem,calc(100vw-2.5rem))] -translate-x-1/2 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200/70 sm:p-6">
-      <header className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1">
+    // wider than the other pages: the live tab has two columns
+    <div className="dash">
+      <header className="dash-head">
+        <div className="dash-name">
           <Link to="/lecturer" className={`${quietButton} mb-1`}>← Your lectures</Link>
           {lecture ? <Title lecture={lecture} onRenamed={setLecture} /> : <h1 className="text-2xl font-semibold text-slate-900">{error || "Loading…"}</h1>}
         </div>
-        <nav aria-label="Lecture sections" className="flex gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
+        <nav aria-label="Lecture sections" className="dash-tabs">
           {TABS.map((t) => (
             <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)}
               className={`rounded-lg px-4 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none ${tab === t.id ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"} ${focusRing}`}>
@@ -133,7 +133,7 @@ function Title({ lecture, onRenamed }: { lecture: Lecture; onRenamed: (l: Lectur
   }
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <h1 className="min-w-0 truncate text-2xl font-semibold text-slate-900">{lecture.title}</h1>
+      <h1 className="page-title">{lecture.title}</h1>
       <button type="button" className={`${quietButton} rounded-md p-1`} onClick={() => { setText(lecture.title); setEditing(true); }} aria-label="Rename lecture" title="Rename">
         <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13.5 3.5l3 3L7 16l-3.5.5L4 13z" />

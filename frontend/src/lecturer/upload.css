@@ -1,0 +1,24 @@
+@layer theme, base, components, utilities;
+
+@layer components {
+  .up-intro {
+    max-width: 560px;
+    margin-bottom: 12px;
+  }
+  .up-drop {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    max-width: 560px;
+    border: 1px dashed var(--faded);
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    cursor: pointer;
+  }
+  .up-drop:focus-within {
+    outline: 2px solid var(--accent);
+  }
+  .up-over {
+    background: var(--accent-wash);
+  }
+}

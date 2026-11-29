@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 from typing import Literal
 
 import httpx
@@ -76,7 +77,9 @@ Return facts of these types:
   concepts; find them all. The meaning must not contain the term or any form of its
   words.
 - process (put in order): only where the order really matters, such as the stages
-  of something or what happens first, next and last. At least 3 steps. Each step is
+  of something or what happens first, next and last. This includes the steps of an
+  algorithm (e.g. a search or a conversion) and of a proof method (e.g. induction or
+  the pumping lemma) when the slides give them in order. At least 3 steps. Each step is
   a short action of at most 8 words, e.g. "Push a new scope on block entry"; drop
   "when", "every time" and examples, and keep the meaning (the quote keeps the
   slide's words). Not for a list whose order does not matter, and never the steps of
@@ -112,6 +115,20 @@ Rules:
 
 Reply with JSON only: {"facts": [...]}.
 """
+
+# Off unless CODE_QUESTIONS=true in .env: by default the lecture's own code examples are not quizzed.
+CODE_RULE = """
+This overrides the rules above about examples. You must do this: where a slide shows a complete snippet of a few
+lines whose result can be worked out for certain, also give one claim per snippet
+about what it evaluates to or prints, e.g. "`length [1,2,3]` evaluates to 3". The
+quote is the snippet copied exactly, with its line breaks. Make about one in three
+of these false. Skip any snippet whose result depends on code not shown.
+"""
+
+
+def _system() -> str:
+    return SYSTEM + (CODE_RULE if os.environ.get("CODE_QUESTIONS", "").lower() == "true" else "")
+
 
 
 # ---------- What the model returns (flat, so one JSON schema covers every type) ----------
@@ -215,7 +232,7 @@ async def _call_gemini(prompt: str) -> str:
     route). A busy or failing model raises ValueError, so the batch is retried and the other
     batches carry on, as with an OpenRouter error."""
     try:
-        return await llm.complete_json(SYSTEM, prompt, "extraction", RESPONSE_SCHEMA)
+        return await llm.complete_json(_system(), prompt, "extraction", RESPONSE_SCHEMA)
     except llm.NoKey:
         raise
     except RuntimeError as e:
@@ -237,7 +254,7 @@ async def _call_model(prompt: str) -> str:
     body = {
         "model": MODEL,
         "messages": [
-            {"role": "system", "content": SYSTEM},
+            {"role": "system", "content": _system()},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.2,
@@ -313,9 +330,11 @@ _FOLD = {
     "‘": "'", "’": "'", "‚": "'", "′": "'", "`": "'",
     "“": '"', "”": '"', "„": '"', "″": '"',
     "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-",
-    "…": "...", "→": "->", " ": " ",
+    "…": "...", "→": "->",
+    "⇒": "=>", "↔": "<->", "⇔": "<=>", "≤": "<=", "≥": ">=", "≠": "!=", " ": " ",
 }
 _SKIP = set("•▪◦●■‣⁃")  # bullet marks models tend to drop
+_SKIP |= set("­​‌‍⁠﻿")  # soft hyphen and invisible characters from PDFs
 
 
 def _fold(text: str) -> tuple[str, list[int]]:
@@ -326,7 +345,8 @@ def _fold(text: str) -> tuple[str, list[int]]:
     for i, ch in enumerate(text):
         if ch.isspace() or ch in _SKIP:
             continue
-        for c in _FOLD.get(ch, ch).lower():
+        # NFKC: ligatures, subscripts, superscripts and maths letters become the plain characters
+        for c in unicodedata.normalize("NFKC", _FOLD.get(ch, ch)).lower():
             if not c.isspace():
                 out.append(c)
                 where.append(i)

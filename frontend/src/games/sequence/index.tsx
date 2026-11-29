@@ -7,7 +7,7 @@ import SourceNote from "../SourceNote";
 import { choiceClass, focusFirst, type ChoiceState } from "../ui";
 
 // The steps of a process, shown scrambled. The student gives each step a position.
-// One try per step, then the right position and the source are shown.
+// With three or more positions a miss gives a hint and one more try, then the answer and source.
 // Keyboard: Tab to a position, Enter or Space to pick, focus then moves to the next unanswered step.
 export default function Sequence({ game, progress, onAnswer }: GameProps) {
   const results = new Map(progress.map((p) => [p.item_id, p]));
@@ -15,7 +15,8 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const [answeredId, setAnsweredId] = useState<string | null>(null);
 
-  const finished = game.items.filter((i) => results.has(i.id));
+  const isDone = (id: string) => results.get(id)?.result.tries_left === 0;
+  const finished = game.items.filter((i) => isDone(i.id));
   const allDone = game.items.length > 0 && finished.length === game.items.length;
 
   // After a pick, the step's buttons are disabled, so move focus on rather than losing it.
@@ -23,8 +24,12 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
   useLayoutEffect(() => {
     if (!answeredId || !results.has(answeredId)) return;
     setAnsweredId(null);
+    if (!isDone(answeredId)) {
+      focusFirst(listRef.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(answeredId)}"]`) ?? null);
+      return;
+    }
     const from = game.items.findIndex((i) => i.id === answeredId);
-    const next = [...game.items.slice(from + 1), ...game.items.slice(0, from)].find((i) => !results.has(i.id));
+    const next = [...game.items.slice(from + 1), ...game.items.slice(0, from)].find((i) => !isDone(i.id));
     if (next) {
       focusFirst(listRef.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(next.id)}"]`) ?? null);
     } else {
@@ -34,7 +39,7 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
     }
   });
 
-  if (game.items.length === 0) return <p className="text-sm text-slate-500">This game has no steps.</p>;
+  if (game.items.length === 0) return <p className="empty-note">This game has no steps.</p>;
 
   const score = finished.filter((i) => results.get(i.id)!.result.correct).length;
 
@@ -53,9 +58,9 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
     : [];
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-600">Put the steps in order: pick where each one goes.</p>
-      <ol ref={listRef} className="space-y-2">
+    <div className="sequence">
+      <p className="sequence-intro">Put the steps in order: pick where each one goes.</p>
+      <ol ref={listRef} className="steps">
         {game.items.map((item) => (
           <Step
             key={item.id}
@@ -83,11 +88,11 @@ export default function Sequence({ game, progress, onAnswer }: GameProps) {
           headingRef={summaryRef}
           detail={
             <>
-              <p className="mb-1.5 font-medium text-slate-900">The right order</p>
-              <ol className="space-y-1">
+              <p className="order-title">The right order</p>
+              <ol className="order">
                 {order.map((item, i) => (
-                  <li key={item.id} className="flex items-start gap-2 text-slate-700">
-                    <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
+                  <li key={item.id} className="order-row">
+                    <span className="order-num">
                       {i + 1}
                     </span>
                     {item.prompt}
@@ -120,7 +125,8 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
   const [error, setError] = useState(false);
   const stepRef = useRef<HTMLLIElement>(null);
   const afterRender = useAfterRender();
-  const finished = result !== null;
+  const finished = result?.tries_left === 0;
+  const missed = !!result && !finished; // a try left
   const answerText = item.options.find((o) => o.id === result?.answer)?.text;
 
   async function choose(optionId: string) {
@@ -146,19 +152,19 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
     }
   }
 
-  const look = !finished
-    ? "border-slate-200 bg-white shadow-sm"
+  const look = !result || !finished
+    ? ""
     : result.correct
-      ? "border-emerald-200 bg-emerald-50/60"
-      : "border-rose-200 bg-rose-50/60";
+      ? "step-right"
+      : "step-wrong";
 
   return (
-    <li ref={stepRef} data-step={item.id} tabIndex={-1} className={`rounded-lg border px-3 py-2.5 outline-none ${look}`}>
-      <p className="text-sm font-medium text-slate-900">{item.prompt}</p>
-      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Position for: ${item.prompt}`}>
+    <li ref={stepRef} data-step={item.id} tabIndex={-1} className={`step ${look}`}>
+      <p className="step-text">{item.prompt}</p>
+      <div className="positions" role="group" aria-label={`Position for: ${item.prompt}`}>
         {item.options.map((option) => {
           const state: ChoiceState = !finished
-            ? "open"
+            ? missed && chosen === option.id ? "wrong-pick" : "open"
             : result.answer === option.id
               ? "answer"
               : chosen === option.id && !result.correct
@@ -170,7 +176,7 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
               type="button"
               data-option={option.id}
               onClick={() => choose(option.id)}
-              disabled={finished || sending !== null}
+              disabled={finished || sending !== null || (missed && chosen === option.id)}
               aria-pressed={chosen === option.id}
               className={choiceClass(state, sending === option.id, "sm")}
             >
@@ -183,15 +189,16 @@ function Step({ item, chosen, result, onAnswer }: StepProps) {
           );
         })}
       </div>
-      {error && <p className="mt-1.5 text-xs text-rose-700">That answer did not send. Try again.</p>}
-      <p className="text-xs font-medium" role="status">
+      {error && <p className="send-error">That answer did not send. Try again.</p>}
+      <p className="step-status" role="status">
+        {missed && <span className="verdict verdict-wrong">✗ Not quite. {result.hint} One more try.</span>}
         {finished &&
           (result.correct ? (
-            <span className="mt-1.5 inline-block text-emerald-700">✓ Right.</span>
+            <span className="verdict verdict-right">✓ Right.</span>
           ) : (
-            <span className="mt-1.5 inline-block text-rose-700">✗ Not this time{answerText ? `: this is ${answerText}.` : "."}</span>
+            <span className="verdict verdict-wrong">✗ Not this time{answerText ? `: this is ${answerText}.` : "."}</span>
           ))}
-        {finished && result.explanation && <span className="text-slate-600"> {result.explanation}</span>}
+        {finished && result.explanation && <span className="step-why"> {result.explanation}</span>}
       </p>
     </li>
   );

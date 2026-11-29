@@ -12,7 +12,7 @@ import { StreakBadge, useStreak } from "../streak";
 import "../../index.css";
 
 const TYPED_TRIES = 3;
-const CHOICE_TRIES = 1;
+const CHOICE_TRIES = 2;
 
 function useSampleServer(game: Game) {
   const [progress, setProgress] = useState<ItemProgress[]>([]);
@@ -24,7 +24,7 @@ function useSampleServer(game: Game) {
     const previous = progress.find((p) => p.item_id === itemId);
     if (previous && previous.result.tries_left === 0) throw new Error("409 Already finished");
 
-    const allowed = item.options.length > 0 ? CHOICE_TRIES : TYPED_TRIES;
+    const allowed = item.options.length === 0 ? TYPED_TRIES : item.options.length > 2 ? CHOICE_TRIES : 1;
     const used = (previous ? allowed - previous.result.tries_left : 0) + 1;
     const correct = response.trim().toLowerCase() === key.response.trim().toLowerCase();
     const finished = correct || used >= allowed;

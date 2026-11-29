@@ -1,7 +1,7 @@
 import type { GameType } from "../shared/contracts";
 
 /** A small line icon for each game type. Decorative: the game's name is always shown beside it. */
-export function GameIcon({ type, className = "h-5 w-5" }: { type: GameType; className?: string }) {
+export function GameIcon({ type, className = "game-icon" }: { type: GameType; className?: string }) {
   const common = {
     viewBox: "0 0 20 20",
     fill: "none",

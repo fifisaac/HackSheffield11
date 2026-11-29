@@ -1,0 +1,101 @@
+/* page furniture: header, headings, forms, tables */
+@layer components {
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 18px;
+    padding: 10px 24px;
+    background: var(--accent-dark);
+    color: #fff;
+  }
+  .topbar a, .topbar button {
+    color: #fff;
+    text-decoration: underline;
+  }
+  .topbar .brand {
+    font-weight: 700;
+    text-decoration: none;
+    margin-right: 8px;
+  }
+  .topbar .who {
+    margin-left: auto;
+    font-size: 0.85rem;
+  }
+  .page {
+    max-width: 880px;
+    padding: 24px;
+  }
+
+  .page-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin-bottom: 14px;
+  }
+  .section {
+    margin-top: 32px;
+  }
+  .section > h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 4px;
+    margin-bottom: 8px;
+  }
+  .note {
+    font-size: 0.85rem;
+    color: var(--faded);
+  }
+  .error {
+    color: var(--bad);
+    font-weight: 600;
+  }
+
+  .field {
+    display: block;
+    margin-bottom: 12px;
+  }
+  .field input[type="text"], .field input:not([type]) {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    border: 1px solid var(--faded);
+    padding: 5px 8px;
+  }
+
+  .list {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .list th {
+    text-align: left;
+    font-size: 0.8rem;
+    color: var(--faded);
+    border-bottom: 1px solid var(--ink);
+    padding: 4px 10px 4px 0;
+  }
+  .list td {
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 10px 8px 0;
+    vertical-align: top;
+  }
+  .list tbody tr:hover {
+    background: var(--accent-wash);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .links a, .links button, .textlink {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+
+  @media (max-width: 520px) {
+    .page, .topbar {
+      padding-left: 16px;
+      padding-right: 16px;
+    }
+  }
+}

@@ -173,7 +173,7 @@ class AnswerIn(Model):
 
 # Typed answers get three tries. Items with options get one.
 TYPED_TRIES = 3
-CHOICE_TRIES = 1
+CHOICE_TRIES = 2  # items with 3 or more options; with only two (true or false) there is 1 try
 
 
 class AnswerOut(Model):
@@ -465,6 +465,17 @@ class StudentLecture(Model):
     title: str
     live: bool  # a join session is running
     ended: bool  # the lecturer ended the lecture
+
+
+class Slip(Model):
+    """A finished item this student missed on the first try, to test themselves on again."""
+
+    game_id: str
+    item_id: str
+    prompt: str
+    answer: str  # in words; only sent once the item is finished
+    explanation: str
+    source: Source | None = None
 
 
 class PollRecap(Model):

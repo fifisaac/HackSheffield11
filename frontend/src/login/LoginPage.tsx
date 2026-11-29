@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { login, USE_SAMPLES } from "./auth";
-
-const field = "mt-1 block w-full rounded border border-gray-400 px-3 py-2";
+import "./login.css";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -26,25 +25,25 @@ export default function LoginPage() {
   }
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-xl font-semibold">Log in</h1>
+    <form onSubmit={submit} className="login">
+      <h1>Log in</h1>
       {USE_SAMPLES && (
-        <p className="text-sm text-gray-600">
+        <p className="note">
           Sample mode: enter "lecturer" or "student" with any made-up password.
         </p>
       )}
-      <label className="block">
+      <label>
         Username
-        <input className={field} value={username} onChange={(e) => setUsername(e.target.value)}
+        <input className="focus-ring" value={username} onChange={(e) => setUsername(e.target.value)}
           autoComplete="username" required />
       </label>
-      <label className="block">
+      <label>
         Password
-        <input className={field} type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+        <input className="focus-ring" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password" required />
       </label>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:opacity-50" disabled={busy}>
+      {error && <p role="alert" className="error">{error}</p>}
+      <button className="btn focus-ring" disabled={busy}>
         {busy ? "Logging in..." : "Log in"}
       </button>
     </form>

@@ -3,7 +3,7 @@ import sampleLecture from "../../../contracts/samples/lecture.json";
 import sampleProgress from "../../../contracts/samples/progress.json";
 import sampleGames from "../../../contracts/samples/student_games.json";
 import { api } from "../shared/api";
-import type { AnswerIn, AnswerOut, ItemProgress, Lecture, PollRecap, StudentGame, StudentLecture } from "../shared/contracts";
+import type { AnswerIn, AnswerOut, ItemProgress, Lecture, PollRecap, StudentGame, StudentLecture, Slip } from "../shared/contracts";
 
 // With no backend running (sample mode, or the server is down), fall back to contracts/samples/.
 // `sample` tells the screen which one it got, so it can say so.
@@ -84,4 +84,9 @@ export function getStatus(lectureId: string): Promise<Loaded<StudentLecture>> {
 export function getRecap(lectureId: string, sample: boolean): Promise<PollRecap[]> {
   if (sample) return Promise.resolve([]);
   return api<PollRecap[]>(`/student/lectures/${encodeURIComponent(lectureId)}/recap`);
+}
+
+export function getSlips(lectureId: string, sample: boolean): Promise<Slip[]> {
+  if (sample) return Promise.resolve([]);
+  return api<Slip[]>(`/student/lectures/${encodeURIComponent(lectureId)}/slips`);
 }

@@ -5,6 +5,7 @@
  * Motion is decoration only, and off for anyone who asks for reduced motion.
  */
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import "./ui.css";
 
 export { focusRing, primaryButton, quietButton, secondaryButton } from "../games/ui";
 
@@ -13,36 +14,21 @@ export type Tone = "neutral" | "indigo" | "green" | "amber" | "red";
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function Card({ children, className = "", tone = "neutral" }: { children: ReactNode; className?: string; tone?: Tone }) {
-  const look: Record<Tone, string> = {
-    neutral: "border-slate-200 bg-white",
-    indigo: "border-indigo-200 bg-gradient-to-br from-indigo-50 to-white",
-    green: "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white",
-    amber: "border-amber-300 bg-amber-50",
-    red: "border-rose-200 bg-rose-50",
-  };
-  return <section className={`rounded-2xl border p-5 shadow-sm ${look[tone]} ${className}`}>{children}</section>;
+  return <section className={`panel panel-${tone} ${className}`}>{children}</section>;
 }
 
 export function Eyebrow({ children, tone = "neutral" }: { children: ReactNode; tone?: Tone }) {
-  const colour = { neutral: "text-slate-500", indigo: "text-indigo-600", green: "text-emerald-700", amber: "text-amber-800", red: "text-rose-700" }[tone];
-  return <p className={`text-xs font-semibold uppercase tracking-wider ${colour}`}>{children}</p>;
+  return <p className={`kicker tone-${tone}`}>{children}</p>;
 }
 
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: Tone }) {
-  const look = {
-    neutral: "bg-slate-100 text-slate-700 ring-slate-200",
-    indigo: "bg-indigo-50 text-indigo-700 ring-indigo-200",
-    green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-    amber: "bg-amber-50 text-amber-800 ring-amber-200",
-    red: "bg-rose-50 text-rose-700 ring-rose-200",
-  }[tone];
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${look}`}>{children}</span>;
+  return <span className={`tag tone-${tone}`}>{children}</span>;
 }
 
 /** The red, gently pulsing LIVE marker. */
 export function LiveBadge() {
   return (
-    <span className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold tracking-widest text-white shadow-sm shadow-rose-200">
+    <span className="inline-flex items-center gap-2 bg-rose-600 px-2 py-0.5 text-xs font-bold tracking-widest text-white">
       <span className="relative flex h-2 w-2" aria-hidden>
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75 motion-reduce:animate-none" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
@@ -96,7 +82,7 @@ export function Bar({ value, tone = "indigo", className = "h-2" }: { value: numb
 export function StatTile({ label, value, note, tone = "neutral" }: { label: string; value: ReactNode; note?: ReactNode; tone?: Tone }) {
   const colour = { neutral: "text-slate-900", indigo: "text-indigo-700", green: "text-emerald-700", amber: "text-amber-700", red: "text-rose-700" }[tone];
   return (
-    <div className="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-inset ring-slate-200">
+    <div className="stat">
       <p className="text-xs font-medium text-slate-500">{label}</p>
       <p className={`mt-0.5 text-2xl font-semibold tabular-nums ${colour}`}>{value}</p>
       {note && <p className="text-xs text-slate-500">{note}</p>}
