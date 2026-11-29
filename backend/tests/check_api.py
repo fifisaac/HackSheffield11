@@ -746,7 +746,7 @@ check(f"/api/student/polls/{p1['id']}/why", None, "get", 409, c=stu)       # not
 check(f"/api/student/polls/{p1['id']}/confused", None, "post", 409, c=stu)
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 422, c=stu, json={"response": "not-an-option"})
 
-# Five answers: 2 right, 3 wrong. Counts from 1 to 4 are hidden; at 5 the totals and the alert appear.
+# Five answers: 2 right, 3 wrong. Counts are real from the first answer; the alert waits for 3.
 right = q1["key"]["response"]
 wrong = next(o["id"] for o in q1["item"]["options"] if o["id"] != right)
 def results(lid_path):
@@ -755,12 +755,16 @@ for n, (who, pick) in enumerate(zip(students, [right, wrong, wrong, right, wrong
     out = check(f"/api/student/polls/{p1['id']}/answer", m.PollAnswerOut, "post", c=who, json={"response": pick}).json()
     assert out["correct"] == (pick == right) and out["answer"] == right and out["explanation"] == q1["feedback"]["explanation"], out
     r = results(LV)[p1["id"]]
-    if n < 5:
-        assert r["answered"] is None and r["percent_correct"] is None, (n, r)
-        assert all(v is None or v == 0 for v in r["options"].values()), r
+    assert r["answered"] == n and r["percent_correct"] is not None and sum(r["options"].values()) == n, (n, r)
+    has_alert = p1["id"] in {a["poll_id"] for a in check(LV + "/polls", None).json()["alerts"]}
+    assert has_alert == (n >= 3), (n, has_alert)  # right, wrong, wrong: 33% at the third answer
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=stu, json={"response": right})  # one try
 r = results(LV)[p1["id"]]
 assert r["answered"] == 5 and r["percent_correct"] == 40.0 and r["closed"] is False, r
+os.environ["MIN_GROUP_SIZE"] = "6"  # the optional setting hides counts below it again
+hid = results(LV)[p1["id"]]
+assert hid["answered"] is None and hid["percent_correct"] is None and all(v in (None, 0) for v in hid["options"].values()), hid
+os.environ.pop("MIN_GROUP_SIZE")
 alerts = check(LV + "/polls", None).json()["alerts"]
 assert [a["poll_id"] for a in alerts] == [p1["id"]] and "low_correct" in alerts[0]["reasons"], alerts
 assert check(f"/api/student/polls/{p1['id']}/why", m.Feedback, c=stu).json() == q1["feedback"]

@@ -43,7 +43,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from models import (CheckInQuestion, Coverage, Fact, MIN_SHOWN, PollDecision, PollMode, PollSuggestion, Signal,
+from models import (CheckInQuestion, Coverage, Fact, MIN_ANSWERS, PollDecision, PollMode, PollSuggestion, Signal,
                     Slide, TranscriptSegment)
 
 MIN_GAP = 300.0  # seconds between student polls (auto, suggested, Ask now all count)
@@ -149,9 +149,10 @@ class AutoPoll:
 
 
 def alert_reasons(answered: int, correct: int, confused: int) -> list[str]:
-    """The instant alert, plain code: once at least 5 have answered, under 60% correct or at
-    least 20% pressed Still confused. Takes the raw counts (never shown to anyone)."""
-    if answered < MIN_SHOWN:
+    """The instant alert, plain code: once at least MIN_ANSWERS (3) have answered, under 60%
+    correct or at least 20% pressed Still confused. Fewer answers are not enough to call a topic
+    weak. Also decides whether a closed poll gets a follow-up."""
+    if answered < MIN_ANSWERS:
         return []
     reasons = []
     if 100.0 * correct / answered < LOW_CORRECT:

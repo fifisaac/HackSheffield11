@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { MIN_ANSWERS } from "../../../contracts/types";
 import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { canListenToTab, newAudioContext, startMicrophone, startRecording, startTabAudio, type AudioSource } from "./audio";
 import JoinCard from "./JoinCard";
@@ -684,6 +685,7 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
   const left = secondsUntil(poll.closes_at, now);
   const total = Math.max(1, Math.round((Date.parse(poll.closes_at) - Date.parse(poll.sent_at)) / 1000));
   const pct = result?.percent_correct ?? null;
+  const judged = (result?.answered ?? 0) >= MIN_ANSWERS; // same rule as the alert and the summary
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
@@ -697,13 +699,13 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <StatTile label="Answered" value={result ? shown(result.answered) : "0"} />
         <StatTile label="Right" value={pct != null ? `${Math.round(pct)}%` : "–"}
-          note={pct == null ? "shown once 5 have answered" : pct < 60 ? "worth going over" : "the class has it"}
-          tone={pct == null ? "neutral" : pct < 60 ? "amber" : "green"} />
+          note={pct == null ? "no answers yet" : !judged ? `too early to judge (under ${MIN_ANSWERS} answers)` : pct < 60 ? "worth going over" : "the class has it"}
+          tone={pct == null || !judged ? "neutral" : pct < 60 ? "amber" : "green"} />
         <button type="button" className={`${secondaryButton} justify-center px-4 py-2`} onClick={onStop} disabled={stopping}>
           {stopping ? "Stopping…" : "Stop poll"}
         </button>
       </div>
-      <p className="text-xs text-slate-400">Class totals only. Any number from 1 to 4 shows as "fewer than 5".</p>
+      <p className="text-xs text-slate-400">Class totals only: never who answered what.</p>
     </div>
   );
 }

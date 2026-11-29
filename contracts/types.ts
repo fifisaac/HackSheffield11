@@ -94,7 +94,10 @@ export type Event = {
 
 // ---------- Live check-ins ----------
 
-export const MIN_SHOWN = 5; // counts from 1 to 4 arrive as null: show "fewer than 5"
+// Live poll counts are real from the first answer. Only if MIN_GROUP_SIZE is set on the server do
+// smaller counts arrive as null (show them as hidden). The alert and the topic summary wait for
+// at least MIN_ANSWERS answers before calling a topic weak.
+export const MIN_ANSWERS = 3;
 
 export type PollMode = "auto_and_suggestions" | "suggestions_only" | "off";
 export type LiveSettings = { lecture_id: string; mode: PollMode };

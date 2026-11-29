@@ -119,18 +119,18 @@ for p in sorted(data["polls"], key=lambda p: p["sent_at"]):
         assert q["stopped"], f"{p['id']}: stopped poll but its question is not marked stopped"
 
 def hidden_ok(n):
-    return n is None or n == 0 or n >= m.MIN_SHOWN
+    return n is None or n >= 0  # null only when MIN_GROUP_SIZE hides small counts
 
 polls = {p["id"]: p for p in data["polls"]}
 for r in data["poll_results"]:
     assert r["poll_id"] in polls and polls[r["poll_id"]]["question_id"] == r["question_id"], f"{r['poll_id']}: wrong poll"
     counts = [r["answered"], r["why"], r["confused"], *r["options"].values()]
     assert all(hidden_ok(n) for n in counts), f"{r['poll_id']}: a count from 1 to 4 is shown"
-    assert r["percent_correct"] is None or (r["answered"] or 0) >= m.MIN_SHOWN, f"{r['poll_id']}: percent before 5 answers"
+    assert r["percent_correct"] is None or (r["answered"] or 0) >= 1, f"{r['poll_id']}: percent with no answers"
     assert set(r["options"]) == {o["id"] for o in questions[r["question_id"]]["item"]["options"]}, f"{r['poll_id']}: options"
 for a in data["poll_alerts"]:
     r = next(r for r in data["poll_results"] if r["poll_id"] == a["poll_id"])
-    assert (r["answered"] or 0) >= m.MIN_SHOWN, f"alert {a['poll_id']}: fewer than 5 answered"
+    assert (r["answered"] or 0) >= m.MIN_ANSWERS, f"alert {a['poll_id']}: fewer than {m.MIN_ANSWERS} answered"
     assert ("low_correct" in a["reasons"]) == (a["percent_correct"] < 60), f"alert {a['poll_id']}: low_correct"
     assert ("confused" in a["reasons"]) == (a["percent_confused"] >= 20), f"alert {a['poll_id']}: confused"
 for t in data["topic_summaries"]:

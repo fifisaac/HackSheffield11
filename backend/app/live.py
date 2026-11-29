@@ -3,7 +3,8 @@
 One Timing agent per lecture lives in memory (rebuilt on demand, for example after a restart).
 Everything that must survive a restart is in the database: questions, settings, polls with their
 closing time, every lecturer decision, answers (Attempts with game_id = poll id) and presses.
-The lecturer only ever sees totals, and any count from 1 to 4 is sent as null (MIN_SHOWN).
+The lecturer only ever sees totals (never who answered what). Counts are real from the first
+answer unless MIN_GROUP_SIZE is set (then smaller counts are sent as null).
 """
 
 import os
@@ -145,9 +146,15 @@ def stop(poll: m.Poll) -> m.Poll | None:
 
 # ---------- Totals (class only) ----------
 
+def min_group_size() -> int:
+    """MIN_GROUP_SIZE from the environment: hide counts smaller than this. Default 0: off."""
+    raw = (os.environ.get("MIN_GROUP_SIZE") or "").strip()
+    return int(raw) if raw.isdigit() else 0
+
+
 def _hide(n: int) -> int | None:
-    """Counts from 1 to 4 are never shown; 0 is."""
-    return None if 0 < n < m.MIN_SHOWN else n
+    """A count, or None when MIN_GROUP_SIZE is set and the count is below it (0 is always shown)."""
+    return None if 0 < n < min_group_size() else n
 
 
 def raw_counts(poll: m.Poll) -> tuple[int, int, int]:
@@ -167,7 +174,7 @@ def stats(poll: m.Poll) -> m.PollResult:
     return m.PollResult(
         poll_id=poll.id, question_id=poll.question_id,
         answered=_hide(answered),
-        percent_correct=round(100 * correct / answered, 1) if answered >= m.MIN_SHOWN else None,
+        percent_correct=round(100 * correct / answered, 1) if answered and answered >= min_group_size() else None,
         options={k: _hide(v) for k, v in options.items()},
         why=_hide(presses.get("why", 0)), confused=_hide(presses.get("confused", 0)),
         closed=poll.status != "open",

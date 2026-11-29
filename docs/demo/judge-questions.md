@@ -8,7 +8,7 @@
 
 **Can students cheat by reading the page?** Answer keys stay on the server; an answer is sent only once the item is finished.
 
-**What can the lecturer see about one student?** Nothing. Class totals only, and small live counts show as "fewer than 5".
+**What can the lecturer see about one student?** Nothing. Class totals only, never who answered what. Live counts are real from the first answer; a deployment can hide small counts with one setting (`MIN_GROUP_SIZE`). The alert and the summary wait for at least 3 answers before calling a topic weak.
 
 **Where does the data go?** Slide text goes to the model provider; lecture audio goes to ElevenLabs. Storage is a local SQLite file. A real deployment would need consent, retention rules and a data protection review.
 

@@ -243,8 +243,8 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
 
 // ---------- Showing totals ----------
 
-/** Counts from 1 to 4 arrive as null and are never shown. */
-export const shown = (n: number | null) => (n === null ? "fewer than 5" : String(n));
+/** A count; null only when the server hides small counts (MIN_GROUP_SIZE). */
+export const shown = (n: number | null) => (n === null ? "a few" : String(n));
 
 /** Seconds left until an ISO time, never below 0. */
 export const secondsUntil = (iso: string, now: number) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));

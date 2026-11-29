@@ -75,7 +75,7 @@ async def summarise(lecture_id: str, stats: m.PollResult, question: m.CheckInQue
     """Person A's summary template only, with no AI call."""
     from app.agents.topic_summary import template
 
-    if stats.answered is None or stats.answered < m.MIN_SHOWN or stats.percent_correct is None:
+    if stats.answered is None or stats.answered < m.MIN_ANSWERS or stats.percent_correct is None:
         return None
     return m.TopicSummary(lecture_id=lecture_id, poll_id=stats.poll_id, fact_id=fact.id,
                           text=template(stats, question, fact), source="template", at=db.now())
