@@ -8,9 +8,10 @@ import secrets
 import models as m
 from app import db
 from app.games import crossword as cw
-from app.games.router import MIN_STEPS, odd_groups, squash
+from app.games.router import MIN_GROUP, MIN_STEPS, SHORT_OPTION, odd_pairings, squash, word_count
 
 MAX_ODD = 8      # questions per odd one out game
+ODD_REUSE = 2    # questions one odd member may answer, each with a different three from a group of 4+
 MAX_CLAIMS = 10  # questions per true or false game
 MAX_STEPS = 10   # longer processes are too fiddly to put in order
 
@@ -29,16 +30,43 @@ def titled(kind: str, facts: list[m.Fact], title_of) -> str:
     return f"{kind}: {title_of(facts[0])}" if len(facts) == 1 else kind
 
 
-async def odd_one_out(lecture_id: str, facts: list[m.CategoryFact]) -> list[m.Game]:
-    """Each question: three members of one group and one member of another."""
-    pairings = [(f, *p) for f in facts for p in odd_groups(f)]
-    choices = [(f, name, members, other, odd) for f, name, members, other, odds in pairings for odd in odds]
+def _short(pairings: list) -> list:
+    """The pairings cut to short options. If nothing is short enough, all of them: a game with long
+    options beats no game."""
+    out = []
+    for f, name, members, other, odds in pairings:
+        members = [t for t in members if word_count(t) <= SHORT_OPTION]
+        odds = [t for t in odds if word_count(t) <= SHORT_OPTION]
+        if len(members) >= MIN_GROUP and odds:
+            out.append((f, name, members, other, odds))
+    return out or pairings
+
+
+async def odd_one_out(lecture_id: str, facts: list[m.CategoryFact | m.ProcessFact]) -> list[m.Game]:
+    """Each question: three members of one group (or steps of one process) and one from another."""
+    pairings = _short(odd_pairings(facts))
+    # a group of 4+ can make the same odd one out again with three different others
+    choices = [(f, name, members, other, odd) for f, name, members, other, odds in pairings for odd in odds
+               for _ in range(1 if len(members) == MIN_GROUP else ODD_REUSE)]
     rng.shuffle(choices)
+    # spread the questions: each odd one, then each group, gets a turn before any gets a second
+    used_odd: dict[str, int] = {}
+    used_group: dict[tuple, int] = {}
+    order = []
+    for c in choices:
+        f, name, _, _, odd = c
+        order.append(((used_odd.get(squash(odd), 0), used_group.get((f.id, name), 0)), c))
+        used_odd[squash(odd)] = used_odd.get(squash(odd), 0) + 1
+        used_group[(f.id, name)] = used_group.get((f.id, name), 0) + 1
+    choices = [c for _, c in sorted(order, key=lambda pair: pair[0])]
     items, key, seen = [], {}, set()
     for f, name, members, other, odd in choices:
         if len(items) == MAX_ODD:
             break
-        picks = rng.sample(members, 3) + [odd]
+        for _ in range(5):  # a fresh set of three, if this one was asked already
+            picks = rng.sample(members, 3) + [odd]
+            if frozenset(map(squash, picks)) not in seen:
+                break
         if frozenset(map(squash, picks)) in seen:
             continue
         seen.add(frozenset(map(squash, picks)))
@@ -50,7 +78,8 @@ async def odd_one_out(lecture_id: str, facts: list[m.CategoryFact]) -> list[m.Ga
                                 explanation=f"{odd} belongs to {other}. The others belong to {name}.")
     if not items:
         raise Skip("no usable categories")
-    title = titled("Odd one out", facts, lambda f: f.data.title)
+    sources = list({f.id: f for f, *_ in pairings}.values())
+    title = titled("Odd one out", sources, lambda f: f.data.title)
     return [m.Game(game_id=rid("g_"), lecture_id=lecture_id, type="odd_one_out", title=title, items=items, key=key)]
 
 
