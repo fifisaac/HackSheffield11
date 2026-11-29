@@ -18,7 +18,13 @@ from app.agents.topic_summary import make_alert
 # How long a poll is live for the class. Long enough to read and think without rushing; set
 # POLL_SECONDS in .env to change it. A question that asks for longer keeps its own time.
 # A student who missed it can still answer it afterwards, until the lecture ends.
-POLL_SECONDS = max(10, int(os.environ.get("POLL_SECONDS", "60")))
+def _poll_seconds() -> int:
+    """POLL_SECONDS from the environment; empty or not a number (as in .env.example) means 60."""
+    raw = (os.environ.get("POLL_SECONDS") or "").strip()
+    return max(10, int(raw)) if raw.isdigit() else 60
+
+
+POLL_SECONDS = _poll_seconds()
 
 
 class Session:
