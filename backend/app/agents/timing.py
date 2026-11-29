@@ -80,12 +80,15 @@ class Pace:
     reject: float  # no new suggestion for this long after one is rejected or ignored
     cooldown: float  # a rejected or ignored question is not offered again for this long
     pause: float = PAUSE  # seconds of quiet that count as a pause (a natural break in the talk)
+    # A finished topic with no pause within HOLD still sends the auto poll (instead of a card).
+    # Live speech from a recording streams the next words at once, so a pause may never be seen.
+    auto_without_pause: bool = False
 
 
 PACES = {
     "normal": Pace(start=START_GAP, gap=MIN_GAP, reject=REJECT_GAP, cooldown=REJECT_COOLDOWN),
     # A recorded lecturer rarely stops for 3 s, so a shorter quiet counts as a pause here.
-    "demo": Pace(start=20.0, gap=60.0, reject=30.0, cooldown=120.0, pause=1.5),
+    "demo": Pace(start=20.0, gap=60.0, reject=30.0, cooldown=120.0, pause=1.5, auto_without_pause=True),
 }
 
 
@@ -252,6 +255,21 @@ class Timing:
             if q is not None:
                 self.asked.add(q.id)
                 self.asked_facts.add(q.fact_id)
+
+    def new_session(self) -> None:
+        """A new lecture session (a new join code, or End lecture): every question may be asked
+        again, stopped ones included. Within one session nothing is ever repeated."""
+        questions = [q.model_copy(update={"stopped": False}) for q in self.questions.values()]
+        self.questions, self.by_fact, self.slide_facts, self.stopped = {}, {}, {}, set()
+        for q in questions:
+            self._index(q)
+        self.asked, self.asked_facts, self.rejected_q = set(), set(), {}
+        self.covered, self.full_slides, self.armed = {}, set(), {}
+        self.follow_ups, self.spoken = [], []
+        self.waiting = self.waiting_since = None
+        self.last_poll = self.poll_open_since = self.open_question = self.last_reject = None
+        self.last_kind = None
+        self.started = self.clock()
 
     def add_question(self, q: CheckInQuestion) -> list:
         """A question prepared during class (A8). Speech questions wait for a medium moment."""
@@ -499,6 +517,10 @@ class Timing:
             ended.append(self.armed["slide_change"])
         if auto_ok and ended and "pause" not in signals and now - max(ended) < HOLD:
             return []
+        if auto_ok and ended and "pause" not in signals and self.pace.auto_without_pause:
+            q = ranked[0]  # Demo: the topic ended and HOLD passed without a pause; send it anyway
+            self._sent(q.id)
+            return [AutoPoll(question=q, signals=signals)]
         if not can_suggest:
             return []
         # A bare pause (nothing finished, no signpost) is a weak moment: it only suggests after a

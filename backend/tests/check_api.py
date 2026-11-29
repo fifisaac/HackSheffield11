@@ -924,6 +924,9 @@ assert len(check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).js
 ok(client().post(f"/api/join/{js['code']}"), 410)
 # A new session reopens the lecture with a new code; the old guests stay out.
 js2 = check(LV + "/start_session", m.JoinSession, "post").json()
+t2 = live.session(lv).timing
+assert not t2.asked and not t2.stopped and not any(q.stopped for q in db.get_questions(lv)), "a new session can ask every question again"
+assert check(LV + "/ask-now", m.Poll, "post").json()["question_id"], "Ask now works in the new session"
 assert js2["code"] != js["code"] and not js2["ended"] and js2["joined"] == 0
 check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
 assert not check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=stu).json()["ended"]

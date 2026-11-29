@@ -107,7 +107,9 @@ def start_session(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.J
         db.set_joins_open(row["code"], True)
         return _session_out(db.join_session(row["code"]))
     code = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
-    return _session_out(db.create_join_session(lecture_id, code))
+    created = db.create_join_session(lecture_id, code)
+    live.new_session(lecture_id)  # a new session: every question may be asked again
+    return _session_out(created)
 
 
 @router.post("/lectures/{lecture_id}/stop_joins", response_model=m.JoinSession)
@@ -136,6 +138,7 @@ async def end_lecture(lecture_id: str, user: m.User = Depends(lecturer_user)) ->
     if row is None or row["ended_at"] is not None:  # never started: record the end all the same
         row = db.create_join_session(lecture_id, "".join(secrets.choice(CODE_LETTERS) for _ in range(8)))
     db.end_join_session(row["code"])
+    live.new_session(lecture_id)  # the next session starts afresh: every question may be asked again
     return _session_out(db.join_session(row["code"]))
 
 
