@@ -4,8 +4,11 @@ Every route checks the lecture is the caller's own (404 otherwise, as for every 
 The live socket (routes/live_socket.py) is told when a poll opens or stops here.
 """
 
+import ipaddress
 import os
 import secrets
+import socket
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
@@ -44,8 +47,41 @@ def _no_open_poll(lecture_id: str) -> None:
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L look-alikes
 
 
+DEV_PORT = 5173  # the frontend's port, for a link worked out from this machine's address
+
+
+def lan_address() -> str | None:
+    """This machine's address on the local network (the one its default route uses), or None.
+    Nothing is sent: connecting a UDP socket only picks the outgoing interface."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # a documentation-only address; no packet leaves
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def public_base() -> str | None:
+    """Where phones reach the app, for the QR code. PUBLIC_URL if it is a real name or this
+    machine's address. When it is a local network address this machine no longer has (the
+    laptop moved to another Wi-Fi), or is not set, this machine's current address is used, so
+    the QR code keeps working without editing .env."""
+    configured = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    here = lan_address()
+    if not configured:
+        return f"http://{here}:{DEV_PORT}" if here else None
+    url = urlparse(configured)
+    try:
+        stale = here is not None and ipaddress.ip_address(url.hostname or "").is_private and url.hostname != here
+    except ValueError:
+        stale = False  # a name such as lecture.example.com: kept as it is
+    if stale:
+        return f"{url.scheme or 'http'}://{here}:{url.port or DEV_PORT}"
+    return configured
+
+
 def _session_out(row: dict) -> m.JoinSession:
-    public = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    public = public_base()
     return m.JoinSession(
         lecture_id=row["lecture_id"], code=row["code"], join_url=f"{public}/join/{row['code']}" if public else None,
         joins_open=bool(row["joins_open"]), ended=row["ended_at"] is not None, joined=db.count_guests(row["code"]),
@@ -178,6 +214,7 @@ async def stop(poll_id: str, user: m.User = Depends(lecturer_user)) -> m.Poll:
     if stopped is None:
         raise HTTPException(409, "That poll is already closed")
     await live.push(poll.lecture_id, {"type": "poll_results", "result": live.stats(stopped).model_dump()})
+    await live.write_summary(stopped)  # a stopped poll with answers gets its summary too
     return stopped
 
 

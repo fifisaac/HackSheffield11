@@ -288,6 +288,12 @@ def add_guest(lecture_id: str, code: str) -> m.User:
     return user
 
 
+def guest_ids(lecture_id: str) -> set[str]:
+    """Everyone who joined this lecture by QR code."""
+    with connect() as conn:
+        return {r["user_id"] for r in conn.execute("SELECT user_id FROM guests WHERE lecture_id = ?", (lecture_id,))}
+
+
 def guest_code(user_id: str) -> str | None:
     """The join code a guest used; None for a demo account."""
     with connect() as conn:

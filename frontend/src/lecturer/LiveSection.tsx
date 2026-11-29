@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { MIN_ANSWERS } from "../../../contracts/types";
 import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { canListenToTab, newAudioContext, startMicrophone, startRecording, startTabAudio, type AudioSource } from "./audio";
 import JoinCard from "./JoinCard";
+import PollHistory from "./PollHistory";
 import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, quietButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
   askNow,
@@ -455,6 +457,10 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               <AfterPoll poll={summaryPoll} summary={live.summaries[summaryPoll.id]} result={live.results[summaryPoll.id]} />
             </Appear>
           )}
+          {/* 4. Every finished poll stays here, with its totals and summary. */}
+          <Card>
+            <PollHistory lectureId={lectureId} />
+          </Card>
         </div>
 
         {/* 4. Joining, slide and captions */}
@@ -478,6 +484,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               <button type="button" className={`${quietButton} rounded-md px-2 py-1 text-xs`} onClick={() => changeSlide(slide + 1)}
                 disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">Next ›</button>
             </div>
+            <GoToSlide max={slides.length || undefined} onGo={changeSlide} live={isLive} />
           </Card>
           <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive}
             first={live.captionTotal - live.captions.length} marks={live.slideMarks} titleOf={titleOf} />
@@ -488,6 +495,28 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
 }
 
 // ---------- Pieces ----------
+
+/** Jump straight to a slide, for starting part-way through a lecture (or fixing a wrong guess). */
+function GoToSlide({ max, onGo, live }: { max?: number; onGo: (n: number) => void; live: boolean }) {
+  const [text, setText] = useState("");
+  return (
+    <form className="mt-2 flex items-center gap-2 text-xs text-slate-500"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = Number(text);
+        if (Number.isInteger(n) && n >= 1 && (!max || n <= max)) {
+          onGo(n);
+          setText("");
+        }
+      }}>
+      <label htmlFor="go-to-slide">{live ? "Go to slide" : "Start at slide"}</label>
+      <input id="go-to-slide" type="number" inputMode="numeric" min={1} max={max} value={text}
+        onChange={(e) => setText(e.target.value)} placeholder="e.g. 17"
+        className={`w-20 rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-900 ${focusRing}`} />
+      <button type="submit" className={`${quietButton} rounded-md px-2 py-1 text-xs`} disabled={!text}>Go</button>
+    </form>
+  );
+}
 
 const SOUND = 0.04; // louder than this counts as sound reaching the app
 const MOVED_SHOWN_MS = 5000; // how long "Moved by itself" shows
@@ -661,6 +690,7 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
   const left = secondsUntil(poll.closes_at, now);
   const total = Math.max(1, Math.round((Date.parse(poll.closes_at) - Date.parse(poll.sent_at)) / 1000));
   const pct = result?.percent_correct ?? null;
+  const judged = (result?.answered ?? 0) >= MIN_ANSWERS; // same rule as the alert and the summary
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-4">
@@ -674,13 +704,13 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <StatTile label="Answered" value={result ? shown(result.answered) : "0"} />
         <StatTile label="Right" value={pct != null ? `${Math.round(pct)}%` : "–"}
-          note={pct == null ? "shown once 5 have answered" : pct < 60 ? "worth going over" : "the class has it"}
-          tone={pct == null ? "neutral" : pct < 60 ? "amber" : "green"} />
+          note={pct == null ? "no answers yet" : !judged ? `too early to judge (under ${MIN_ANSWERS} answers)` : pct < 60 ? "worth going over" : "the class has it"}
+          tone={pct == null || !judged ? "neutral" : pct < 60 ? "amber" : "green"} />
         <button type="button" className={`${secondaryButton} justify-center px-4 py-2`} onClick={onStop} disabled={stopping}>
           {stopping ? "Stopping…" : "Stop poll"}
         </button>
       </div>
-      <p className="text-xs text-slate-400">Class totals only. Any number from 1 to 4 shows as "fewer than 5".</p>
+      <p className="text-xs text-slate-400">Class totals only: never who answered what.</p>
     </div>
   );
 }

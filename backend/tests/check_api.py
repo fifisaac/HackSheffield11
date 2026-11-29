@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 39, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap, slips
+assert swept == 40, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap, slips, missed
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -220,7 +220,7 @@ print("attempts stored ok")
 
 # Dashboard: first tries only, and "completed" means every item finished.
 dash = check(L + "/dashboard", m.Dashboard).json(); print("dashboard:", dash)
-assert dash["students_total"] == 5 and dash["students_active"] == 3, dash  # u_s1, student3, student4
+assert dash["students_total"] == 3 and dash["students_active"] == 3, dash  # u_s1, student3, student4; demo accounts that never took part do not count
 res = {f["fact_id"]: f for f in dash["facts"]}
 assert res[xkey["fact_id"]] == {"fact_id": xkey["fact_id"], "attempts": 2, "correct": 0}, res  # student3 and 4 both missed first
 assert res[zkey["fact_id"]] == {"fact_id": zkey["fact_id"], "attempts": 1, "correct": 0}, res  # right on the 2nd try does not count
@@ -746,7 +746,7 @@ check(f"/api/student/polls/{p1['id']}/why", None, "get", 409, c=stu)       # not
 check(f"/api/student/polls/{p1['id']}/confused", None, "post", 409, c=stu)
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 422, c=stu, json={"response": "not-an-option"})
 
-# Five answers: 2 right, 3 wrong. Counts from 1 to 4 are hidden; at 5 the totals and the alert appear.
+# Five answers: 2 right, 3 wrong. Counts are real from the first answer; the alert waits for 3.
 right = q1["key"]["response"]
 wrong = next(o["id"] for o in q1["item"]["options"] if o["id"] != right)
 def results(lid_path):
@@ -755,12 +755,16 @@ for n, (who, pick) in enumerate(zip(students, [right, wrong, wrong, right, wrong
     out = check(f"/api/student/polls/{p1['id']}/answer", m.PollAnswerOut, "post", c=who, json={"response": pick}).json()
     assert out["correct"] == (pick == right) and out["answer"] == right and out["explanation"] == q1["feedback"]["explanation"], out
     r = results(LV)[p1["id"]]
-    if n < 5:
-        assert r["answered"] is None and r["percent_correct"] is None, (n, r)
-        assert all(v is None or v == 0 for v in r["options"].values()), r
+    assert r["answered"] == n and r["percent_correct"] is not None and sum(r["options"].values()) == n, (n, r)
+    has_alert = p1["id"] in {a["poll_id"] for a in check(LV + "/polls", None).json()["alerts"]}
+    assert has_alert == (n >= 3), (n, has_alert)  # right, wrong, wrong: 33% at the third answer
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=stu, json={"response": right})  # one try
 r = results(LV)[p1["id"]]
 assert r["answered"] == 5 and r["percent_correct"] == 40.0 and r["closed"] is False, r
+os.environ["MIN_GROUP_SIZE"] = "6"  # the optional setting hides counts below it again
+hid = results(LV)[p1["id"]]
+assert hid["answered"] is None and hid["percent_correct"] is None and all(v in (None, 0) for v in hid["options"].values()), hid
+os.environ.pop("MIN_GROUP_SIZE")
 alerts = check(LV + "/polls", None).json()["alerts"]
 assert [a["poll_id"] for a in alerts] == [p1["id"]] and "low_correct" in alerts[0]["reasons"], alerts
 assert check(f"/api/student/polls/{p1['id']}/why", m.Feedback, c=stu).json() == q1["feedback"]
@@ -775,6 +779,7 @@ check(f"/api/polls/{p1['id']}/stop", None, "post", 404, c=lec2)
 stopped = check(f"/api/polls/{p1['id']}/stop", m.Poll, "post").json()
 assert stopped["status"] == "stopped"
 check(f"/api/polls/{p1['id']}/stop", None, "post", 409)
+assert any(x["poll_id"] == p1["id"] for x in check(LV + "/polls", None).json()["summaries"]), "a stopped poll with answers gets a summary"
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=s3, json={"response": right})
 assert next(q for q in check(LV + "/questions", None).json() if q["id"] == q1["id"])["stopped"] is True
 assert check(SP, None, c=stu).json() is None
@@ -796,6 +801,20 @@ assert p2["id"] not in {a["poll_id"] for a in got["alerts"]}, "all right: no ale
 check(f"/api/student/polls/{p2['id']}/answer", None, "post", 409, c=s2, json={"response": q2.key.response})
 print("stop, expiry and summary ok")
 
+# A poll nobody answered in time can still be answered later, until the lecture ends.
+pl = check(LV + "/ask-now", m.Poll, "post").json()
+ql = db.get_question(pl["question_id"])
+with db.connect() as conn:
+    conn.execute("UPDATE polls SET closes_at = '2000-01-01T00:00:00Z' WHERE id = ?", (pl["id"],))
+missed = check(f"/api/student/lectures/{lv}/missed", list[m.StudentPoll], c=stu).json()
+assert [x["poll_id"] for x in missed] == [pl["id"]] and "key" not in json.dumps(missed), missed
+assert p1["id"] not in {x["poll_id"] for x in missed}, "a stopped poll is never offered"
+late = check(f"/api/student/polls/{pl['id']}/answer", m.PollAnswerOut, "post", c=stu, json={"response": ql.key.response}).json()
+assert late["correct"] and check(f"/api/student/lectures/{lv}/missed", None, c=stu).json() == []
+assert pl["id"] not in {a["poll_id"] for a in check(LV + "/polls", None).json()["alerts"]}, "late answers never alert"
+check(f"/api/student/lectures/{lv}/missed", None, "get", 403, c=lec)
+print("missed polls answered later ok")
+
 # Suggestions: ask with an edited question, and reject. (Timing makes them from speech in the live
 # socket, still to come; here one is put in its queue directly.)
 def suggest(sid):
@@ -815,8 +834,8 @@ suggest("sug2")
 assert check(LV + "/suggestions/sug2/reject", m.PollDecision, "post").json()["action"] == "reject"
 check(LV + "/suggestions/sug2/reject", None, "post", 409)
 actions = [d.action for d in db.get_decisions(lv)]
-assert actions == ["ask_now", "stop", "ask_now", "edit", "stop", "reject"], actions
-assert db.get_decisions(lv)[3].edited_text == "An edited question?"
+assert actions == ["ask_now", "stop", "ask_now", "ask_now", "edit", "stop", "reject"], actions  # the third: the missed-poll check
+assert db.get_decisions(lv)[4].edited_text == "An edited question?"
 print("suggestions and decision log ok")
 
 # Rules that must hold whatever the caller does.
@@ -839,10 +858,19 @@ os.environ.pop("SAMPLE_AGENTS")
 print("live check-in rules ok")
 
 # ---------- Joining by QR code: anonymous guests tied to one lecture ----------
-os.environ["PUBLIC_URL"] = "http://192.168.1.5:5173/"
+from app.routes import live as live_routes
+real_lan = live_routes.lan_address
+live_routes.lan_address = lambda: "192.168.0.108"  # this laptop's address now
+os.environ["PUBLIC_URL"] = "http://192.168.1.5:5173/"  # set on another Wi-Fi: stale
+assert live_routes.public_base() == "http://192.168.0.108:5173", "a stale local address is replaced"
+os.environ["PUBLIC_URL"] = "https://lecture.example.com/"
+assert live_routes.public_base() == "https://lecture.example.com", "a real name is kept"
+os.environ.pop("PUBLIC_URL")
+assert live_routes.public_base() == "http://192.168.0.108:5173", "not set: this machine's address"
+os.environ["PUBLIC_URL"] = "http://192.168.0.108:5173/"
 assert check(LV + "/session", None).json() is None, "no session started yet"
 js = check(LV + "/start_session", m.JoinSession, "post").json()
-assert js["join_url"] == f"http://192.168.1.5:5173/join/{js['code']}" and js["joins_open"] and not js["ended"] and js["joined"] == 0, js
+assert js["join_url"] == f"http://192.168.0.108:5173/join/{js['code']}" and js["joins_open"] and not js["ended"] and js["joined"] == 0, js
 assert len(js["code"]) == 8 and not set(js["code"]) & set("01OIL"), js["code"]
 assert check(LV + "/start_session", m.JoinSession, "post").json()["code"] == js["code"], "one code while it runs"
 check(LV + "/start_session", None, "post", 404, c=lec2)
@@ -874,8 +902,14 @@ assert len(rc) == 1 and rc[0]["correct"] == out["correct"] and rc[0]["right_answ
 assert gp["id"] not in {x["poll_id"] for x in check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=stu).json()}
 check(f"/api/student/lectures/{lv}/recap", None, "get", 403, c=lec)
 demo_students = {u["id"] for u in json.loads((REPO / "backend/app/demo_accounts.json").read_text())["accounts"] if u["role"] == "student"}
-assert check(LV + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students) + 1, "guests count in their lecture"
-assert check(L + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students), "but not in other lectures"
+dash = check(LV + "/dashboard", m.Dashboard).json()
+assert dash["students_active"] == dash["students_total"] == len(demo_students) + 1, ("poll answerers take part, guests too", dash)
+assert sum(f["attempts"] for f in dash["facts"]) >= 1, "first tries include live poll answers"
+g2 = client(); ok(g2.post(f"/api/join/{js['code']}"))  # joined, has not answered yet
+dash = check(LV + "/dashboard", m.Dashboard).json()
+assert dash["students_total"] == len(demo_students) + 2 and dash["students_active"] == len(demo_students) + 1, dash
+other = check(L + "/dashboard", m.Dashboard).json()
+assert other["students_total"] >= other["students_active"] and other["students_total"] < len(demo_students) + 2, ("guests only count in their lecture", other)
 # Stop new joins: new guests refused, the same guest may rescan.
 assert not check(LV + "/stop_joins", m.JoinSession, "post").json()["joins_open"]
 ok(client().post(f"/api/join/{js['code']}"), 403)
@@ -890,7 +924,10 @@ assert db.get_poll(gp["id"]).status == "closed", "the open poll closed"
 check(LV + "/ask-now", None, "post", 409)
 check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
 check(f"/api/student/lectures/{lv}/games", None, "get", 410, c=g)
+assert check(f"/api/student/lectures/{lv}/missed", None, c=stu).json() == [], "nothing to catch up on after the end"
+check(f"/api/student/polls/{gp['id']}/answer", None, "post", 409, c=stu, json={"response": "x"})
 assert check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=g).json()["ended"]
+assert all(x["poll_id"] != pl["id"] for x in check(f"/api/student/lectures/{lv}/missed", None, c=stu).json()), "old polls are not offered"
 assert len(check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).json()) == 1
 ok(client().post(f"/api/join/{js['code']}"), 410)
 # A new session reopens the lecture with a new code; the old guests stay out.
@@ -899,6 +936,7 @@ assert js2["code"] != js["code"] and not js2["ended"] and js2["joined"] == 0
 check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
 assert not check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=stu).json()["ended"]
 os.environ.pop("PUBLIC_URL")
+live_routes.lan_address = real_lan
 print("QR join ok")
 
 # ---------- Live socket (B8 part 2): scripted speech, fake clock, no microphone or AI ----------

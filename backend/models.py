@@ -268,7 +268,9 @@ class Event(Model):
 # covered. The timing agent sends auto polls at strong moments and suggests polls to the
 # lecturer at others. Students get feedback at once; the lecturer only ever sees totals.
 
-MIN_SHOWN = 5  # counts from 1 to 4 are sent as null and shown as "fewer than 5"
+# Live poll totals are shown from the first answer. MIN_GROUP_SIZE in .env (default 0 = off) can
+# hide small counts again: a count from 1 to MIN_GROUP_SIZE - 1 is then sent as null.
+MIN_ANSWERS = 3  # the alert and the topic summary wait for this many answers before judging a topic
 
 PollMode = Literal["auto_and_suggestions", "suggestions_only", "off"]
 
@@ -399,7 +401,8 @@ class PollDecision(Model):
 
 class PollResult(Model):
     """Live poll stats for the lecturer. Class totals only. Answers are stored as Attempts with
-    game_id = poll id and item_id = question id. Any count from 1 to 4 is null ("fewer than 5")."""
+    game_id = poll id and item_id = question id. Counts are real from the first answer; only if
+    MIN_GROUP_SIZE is set is a smaller count sent as null (hidden)."""
 
     poll_id: str
     question_id: str

@@ -24,7 +24,7 @@ def fake(spoken_reply):
         calls.append(name)
         if name == "question_review":
             ids = __import__("re").findall(r'<question id="([^"]+)">', prompt)
-            return json.dumps({"reviews": [{"id": i, "clear": True, "one_correct": True, "reason": ""} for i in ids]})
+            return json.dumps({"reviews": [{"id": i, "clear": True, "one_correct": True, "matches_slide": True, "reason": ""} for i in ids]})
         return json.dumps({"facts": spoken_reply})
     return complete_json
 llm.complete_json = fake([nulls | {"type": "claim", "slide": 1, "quote": "TCP slows down its sending rate when it detects packet loss",

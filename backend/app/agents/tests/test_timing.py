@@ -157,9 +157,10 @@ assert X.tick(216) == []
 print("OK  mid-sentence and off-topic talk block polls")
 
 # 10. The instant alert: plain code, at least 5 answers, under 60% correct or 20%+ confused
-assert alert_reasons(4, 0, 4) == []
+assert alert_reasons(2, 0, 2) == [], "2 answers are too few to call a topic weak"
+assert alert_reasons(3, 0, 0) == ["low_correct"], "from 3 answers on"
 assert alert_reasons(10, 6, 1) == [] and alert_reasons(10, 5, 1) == ["low_correct"] and alert_reasons(10, 9, 2) == ["confused"]
-print("OK  alert: needs 5 answers; under 60% correct or at least 20% still confused")
+print("OK  alert: needs 3 answers; under 60% correct or at least 20% still confused")
 
 # 11. Topic ended but the lecturer talks straight on: wait up to 8 s for a pause, then suggest instead
 H = Lecture()

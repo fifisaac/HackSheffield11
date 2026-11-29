@@ -83,15 +83,16 @@ Short polls during the lecture. Nothing is generated when a poll is sent.
 - **Auto polls** go straight to students: `pass` slide questions only, at strong moments (a topic finished, then a pause). Never in Suggestions only or Off.
 - **Suggested polls** go to the lecturer as a card (`PollSuggestion`): after a weak result (a follow-up), at medium moments, for points only said aloud (`speech`, never auto), and for `borderline` questions. The lecturer can ask, edit and ask, or reject. A card expires after about 30 s.
 - **One shared limit:** at most one student poll about every 5 minutes, and never two polls open at once. **Ask now** skips the 5-minute limit but never sends a `speech` question.
+- **Answer time:** a poll is live for `POLL_SECONDS` (default 60 s). A student who missed it can still answer it afterwards (`GET /student/lectures/{id}/missed`) until the lecturer ends the lecture; a stopped poll cannot be answered. Late answers count in the totals but never raise the instant alert.
 - **Stop poll** closes a poll early and marks its question `stopped`: it is never used again.
 - Every ask, edit (with the edited text), reject, expiry, Ask now and stop is stored (`PollDecision`).
 
 **Feedback and totals.**
 
 - A student answers once and sees `PollAnswerOut` (right or wrong, the answer, the explanation). **Why?** returns the `Feedback` (explanation and slide quote). **Still confused** is a press. Both are stored as `PollPress`.
-- Answers are stored with the student id as `Attempt` rows (`game_id` = poll id, `item_id` = question id), as rule 8 says. **The lecturer only ever sees totals** (`PollResult`), and any count from 1 to 4 is sent as `null` and shown as "fewer than 5" (`MIN_SHOWN`).
-- **Instant alert** (`PollAlert`), plain code: once at least 5 have answered, under 60% correct or at least 20% pressed Still confused.
-- **Topic summary** (`TopicSummary`): when a poll closes and at least 5 answered, 1 to 2 sentences that only restate the numbers, within a few seconds. Written by AI, or by a template if the AI fails, is slow, or says more than the numbers; `source` says which.
+- Answers are stored with the student id as `Attempt` rows (`game_id` = poll id, `item_id` = question id), as rule 8 says. **The lecturer only ever sees totals** (`PollResult`), never who answered what. Counts are real from the first answer. `MIN_GROUP_SIZE` in `.env` (default 0 = off) hides small counts again: a count below it is sent as `null` and shown as hidden.
+- **Instant alert** (`PollAlert`), plain code: once at least 3 have answered (`MIN_ANSWERS`), under 60% correct or at least 20% pressed Still confused.
+- **Topic summary** (`TopicSummary`): when a poll closes and at least 3 answered, 1 to 2 sentences that only restate the numbers, within a few seconds. Written by AI, or by a template if the AI fails, is slow, or says more than the numbers; `source` says which.
 
 Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes, `{"type":"mode","mode":...}` and `{"type":"pace","pace":"normal"|"demo"}` (demo: first poll after 20 s, then at most one a minute, for rehearsals). The server sends `LiveOut` messages (see `types.ts`). The slide follows the talk by itself: when the sentences move on to another slide, the server sends `{"type":"slide","number":N,"auto":true}`. The lecturer's own `slide` message wins for 30 s.
 
@@ -105,19 +106,20 @@ Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mo
 | `POST /api/polls/{id}/stop` | lecturer | | `Poll` (status `stopped`) |
 | `GET /api/lectures/{id}/polls` | lecturer | | `Poll[]`, `PollResult[]`, `PollAlert[]`, `TopicSummary[]` |
 | `GET /api/student/lectures/{id}/poll` | student | | `StudentPoll` or `null` |
+| `GET /api/student/lectures/{id}/missed` | student | | `StudentPoll[]`: closed polls you have not answered, until the lecture ends |
 | `POST /api/student/polls/{id}/answer` | student | `PollAnswerIn` | `PollAnswerOut` (one try) |
 | `GET /api/student/polls/{id}/why` | student | | `Feedback`, and records a Why press |
 | `POST /api/student/polls/{id}/confused` | student | | records a Still confused press |
 
 ## Joining by QR code
 
-The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in a QR code built from `PUBLIC_URL`) lets students join **that one lecture** as anonymous guests: no name, email, username or password (`User.lecture_id` is set, `display_name` is empty).
+The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in a QR code built from `PUBLIC_URL`, or this laptop's current network address when that is unset or no longer this laptop's) lets students join **that one lecture** as anonymous guests: no name, email, username or password (`User.lecture_id` is set, `display_name` is empty).
 
 - A guest sees no lecture list and can use only their own lecture (anything else is a 404), even if no game is released.
 - Scanning again on the same browser returns the same guest, so nobody is counted twice. Guests survive a server restart.
 - **Stop new joins** refuses new guests; those already in stay.
 - **End lecture** closes any open poll, stops joins and ends the session. From then on guests get 410 from polls and games; their status and own recap stay readable, and the join link answers "This lecture has ended". Starting a new session gives a new code; earlier guests stay out.
-- A lecture's `students_total` counts the demo students plus that lecture's guests. The lecturer only sees how many joined, never who.
+- A lecture's `students_total` is the people in that lecture: guests who joined it, plus anyone who took part (opened or answered a game, or answered a live poll). Demo accounts that never took part do not count. `facts` (first tries) include live poll answers as well as games. The lecturer only sees how many, never who.
 
 | Method and path | Role | Send | Get back |
 |---|---|---|---|

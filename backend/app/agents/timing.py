@@ -43,7 +43,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from models import (CheckInQuestion, Coverage, Fact, MIN_SHOWN, PollDecision, PollMode, PollSuggestion, Signal,
+from models import (CheckInQuestion, Coverage, Fact, MIN_ANSWERS, PollDecision, PollMode, PollSuggestion, Signal,
                     Slide, TranscriptSegment)
 
 MIN_GAP = 300.0  # seconds between student polls (auto, suggested, Ask now all count)
@@ -56,6 +56,8 @@ ARMED = 20.0  # how long a signal stays usable
 SUGGESTION_EXPIRES = 30.0
 POLL_OPEN_MAX = 120.0  # if B never reports a close, a poll stops blocking after this
 ALTERNATIVES = 3
+QUIET_FACTOR = 2.0  # a bare pause suggests only after this many poll gaps without a poll
+REACH_AHEAD = 6  # questions may come from up to this many slides past the one on screen (following can lag)
 LOW_CORRECT = 60.0  # percent; below this a result is weak
 CONFUSED = 20.0  # percent pressing Still confused; at or above this a result is weak
 
@@ -147,9 +149,10 @@ class AutoPoll:
 
 
 def alert_reasons(answered: int, correct: int, confused: int) -> list[str]:
-    """The instant alert, plain code: once at least 5 have answered, under 60% correct or at
-    least 20% pressed Still confused. Takes the raw counts (never shown to anyone)."""
-    if answered < MIN_SHOWN:
+    """The instant alert, plain code: once at least MIN_ANSWERS (3) have answered, under 60%
+    correct or at least 20% pressed Still confused. Fewer answers are not enough to call a topic
+    weak. Also decides whether a closed poll gets a follow-up."""
+    if answered < MIN_ANSWERS:
         return []
     reasons = []
     if 100.0 * correct / answered < LOW_CORRECT:
@@ -434,10 +437,16 @@ class Timing:
         return self.poll_open_since is not None and now - self.poll_open_since < POLL_OPEN_MAX
 
     def _candidates(self) -> list[CheckInQuestion]:
-        """Slide questions on covered facts that have not been asked about yet."""
+        """Slide questions on covered facts that have not been asked about yet, from slides the
+        lecture has reached (up to REACH_AHEAD slides on). A preview ("later we'll see neural
+        networks") matches a later slide's fact but is not teaching it."""
         now = self.clock()
         return [q for fid in self.covered if fid not in self.asked_facts
-                for q in self.by_fact.get(fid, []) if self._offerable(q, now) and q.source == "slide"]
+                for q in self.by_fact.get(fid, []) if self._offerable(q, now) and q.source == "slide"
+                and self._reached(q)]
+
+    def _reached(self, q: CheckInQuestion) -> bool:
+        return self.current_slide is None or q.slide <= self.current_slide + REACH_AHEAD
 
     def _rank(self, qs: list[CheckInQuestion]) -> list[CheckInQuestion]:
         """Rejected last; pass before borderline; the most recently covered fact (so the slide
@@ -491,6 +500,13 @@ class Timing:
         if auto_ok and ended and "pause" not in signals and now - max(ended) < HOLD:
             return []
         if not can_suggest:
+            return []
+        # A bare pause (nothing finished, no signpost) is a weak moment: it only suggests after a
+        # long quiet spell, so clear moments, and topic changes for auto polls, are not crowded out.
+        # (A replay of Lecture 5 suggested at every pause and never reached an auto poll.)
+        bare = set(signals) <= {"pause"}
+        since = now - (self.last_poll if self.last_poll is not None else self.started)
+        if bare and since < QUIET_FACTOR * self.pace.gap:
             return []
 
         # 3. Medium moment (or strong, when auto is not possible): a spoken point first, then the best question.

@@ -8,15 +8,15 @@ import { answerPoll, getPoll, getWhy, PollError, readMemory, sendConfused, serve
 // or an open game, which stays as it was underneath). No sound. One tap answers.
 
 const CHECK_MS = 2000; // how often to look for a new poll while the page is visible
-const MAX_SECONDS = 20;
+const MAX_SECONDS = 120; // a poll never shows more time left than this
 const TIME_UP_CLOSE_MS = 3500;
 
 type Phase = "question" | "sending" | "result" | "closed";
 
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export default function LivePoll({ lectureId, sample, who, onAnswered }: {
-  lectureId: string; sample: boolean; who: string; onAnswered?: () => void;
+export default function LivePoll({ lectureId, sample, who, onAnswered, onClosed }: {
+  lectureId: string; sample: boolean; who: string; onAnswered?: () => void; onClosed?: () => void;
 }) {
   const [poll, setPoll] = useState<StudentPoll | null>(null);
   const [phase, setPhase] = useState<Phase>("question");
@@ -25,6 +25,8 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   const [error, setError] = useState("");
   const [now, setNow] = useState(serverNow);
   const sheet = useRef<HTMLDivElement>(null);
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
   const returnFocus = useRef<HTMLElement | null>(null);
   const shownRef = useRef<{ poll: StudentPoll | null; phase: Phase }>({ poll: null, phase: "question" });
   shownRef.current = { poll, phase };
@@ -33,6 +35,7 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   const close = useCallback(() => {
     const el = sheet.current;
     const finish = () => {
+      onClosedRef.current?.();
       setPoll(null);
       setResult(null);
       setPicked(null);
@@ -99,6 +102,11 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
     return () => window.clearInterval(t);
   }, [poll]);
   const left = poll ? Math.min(MAX_SECONDS, Math.max(0, Math.ceil((Date.parse(poll.closes_at) - now) / 1000))) : 0;
+  // The bar drains from the time left when the question first appeared (the lecturer sets the length).
+  const [total, setTotal] = useState(MAX_SECONDS);
+  useEffect(() => {
+    if (poll) setTotal(Math.max(1, Math.min(MAX_SECONDS, Math.ceil((Date.parse(poll.closes_at) - serverNow()) / 1000))));
+  }, [poll?.poll_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Time ran out before answering: say so, then go.
   useEffect(() => {
@@ -174,7 +182,7 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!poll) return null;
-  const share = (left / MAX_SECONDS) * 100;
+  const share = Math.min(100, (left / total) * 100);
   const low = left <= 5;
 
   return (
@@ -221,8 +229,8 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
         {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
 
         {phase === "closed" && (
-          <ResultBox tone="info" title="Time's up. This one is closed.">
-            <p>Your lecturer will go over it.</p>
+          <ResultBox tone="info" title="Time's up for the class">
+            <p>You can still answer it under “Catch up” on this page until the lecture ends.</p>
           </ResultBox>
         )}
 

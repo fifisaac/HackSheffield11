@@ -122,14 +122,17 @@ async def current_poll(lecture_id: str, user: m.User = Depends(student_user)) ->
 
 @router.post("/student/polls/{poll_id}/answer", response_model=m.PollAnswerOut)
 async def answer_poll(poll_id: str, body: m.PollAnswerIn, user: m.User = Depends(student_user)) -> m.PollAnswerOut:
-    """One try. Stored as an Attempt (game_id = poll id, item_id = question id)."""
+    """One try. Stored as an Attempt (game_id = poll id, item_id = question id).
+    A poll whose time ran out can still be answered later, until the lecturer ends the lecture
+    (a student may have been busy listening). A stopped poll cannot: the lecturer withdrew it."""
     from app import live
 
     poll = _poll_or_404(poll_id)
     lecture_access(user, poll.lecture_id)
     await live.close_due(poll.lecture_id)
     poll = db.get_poll(poll_id)
-    if poll.status != "open":
+    late = poll.status == "closed"
+    if poll.status == "stopped" or (late and db.lecture_ended(poll.lecture_id)):
         raise HTTPException(409, "This poll has closed")
     question = db.get_question(poll.question_id)
     options = {o.id: o.text for o in question.item.options}
@@ -145,7 +148,8 @@ async def answer_poll(poll_id: str, body: m.PollAnswerIn, user: m.User = Depends
 
     if db.add_try(user.id, poll.id, question.id, first_try) is None:
         raise HTTPException(409, "You have already answered this poll")
-    live.check_alert(poll)
+    if not late:
+        live.check_alert(poll)  # the instant alert is about the live poll only
     return m.PollAnswerOut(correct=correct, answer=question.key.response,
                            answer_text=options[question.key.response], explanation=question.feedback.explanation)
 
@@ -206,3 +210,39 @@ def recap(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.PollR
                                right_answer=words.get(question.key.response, question.key.response), correct=a.correct,
                                explanation=question.feedback.explanation, at=a.at))
     return sorted(out, key=lambda r: r.at, reverse=True)
+
+
+@router.get("/student/lectures/{lecture_id}/missed", response_model=list[m.StudentPoll])
+async def missed_polls(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.StudentPoll]:
+    """Polls whose time ran out before this student answered, oldest first, to answer later.
+    Only while the lecture is running: once the lecturer ends it, the list is empty and the
+    student sees their recap instead. Stopped polls are never offered. Only polls from the
+    current session, sent after the student joined: a phone joining today never sees last
+    night's rehearsal polls."""
+    from app import live
+
+    lecture_access(user, lecture_id)
+    if db.get_lecture(lecture_id) is None:
+        raise HTTPException(404, "Lecture not found")
+    await live.close_due(lecture_id)
+    if db.lecture_ended(lecture_id):
+        return []
+    since = ""  # ISO times compare as text
+    latest = db.latest_join_session(lecture_id)
+    if latest is not None:
+        since = latest["started_at"]
+    if user.lecture_id is not None:  # a guest: also not before they joined
+        with db.connect() as conn:
+            row = conn.execute("SELECT joined_at FROM guests WHERE user_id = ?", (user.id,)).fetchone()
+        if row is not None:
+            since = max(since, row["joined_at"])
+    out = []
+    for poll in db.get_polls(lecture_id):
+        if poll.status != "closed" or poll.sent_at < since or db.get_attempts(poll.id, user.id):
+            continue
+        question = db.get_question(poll.question_id)
+        if question is None:
+            continue
+        item = question.item.model_copy(update={"prompt": poll.prompt})
+        out.append(m.StudentPoll(poll_id=poll.id, item=item, closes_at=poll.closes_at))
+    return out
