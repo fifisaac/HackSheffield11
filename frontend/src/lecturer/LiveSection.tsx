@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
-import { startMicrophone, startRecording, type AudioSource } from "./audio";
+import { canListenToTab, newAudioContext, startMicrophone, startRecording, startTabAudio, type AudioSource } from "./audio";
 import JoinCard from "./JoinCard";
 import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, quietButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
@@ -51,7 +51,8 @@ const REASON: Record<Suggestion["suggestion"]["reason"], string> = {
 const REFRESH_OPEN_MS = 3000; // while a poll is open or just closed
 const REFRESH_IDLE_MS = 15000;
 
-type Status = { kind: "idle" } | { kind: "consent" } | { kind: "starting" } | { kind: "live"; source: "mic" | "recording"; fileName?: string };
+type Source = "mic" | "recording" | "tab";
+type Status = { kind: "idle" } | { kind: "consent" } | { kind: "starting" } | { kind: "live"; source: Source; fileName?: string };
 
 function useNow(ms = 500) {
   const [now, setNow] = useState(() => Date.now());
@@ -77,9 +78,13 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
   const [session, setSession] = useState<JoinSession | null | undefined>(undefined);
   const [slideMoves, setSlideMoves] = useState(0); // automatic moves, to replay the highlight
+  const [movedAt, setMovedAt] = useState(0); // when the slide last moved by itself
   const [confirmEnd, setConfirmEnd] = useState(false);
   const conn = useRef<LiveConnection | null>(null);
   const audio = useRef<AudioSource | null>(null);
+  const [media, setMedia] = useState<HTMLAudioElement | null>(null); // the recording's player
+  const level = useRef(0); // how loud the sound reaching the app is, 0 to 1
+  const lastSound = useRef(0); // when it was last louder than a whisper
   const now = useNow();
 
   const question = (id: string): CheckInQuestion | undefined => bank[id] ?? live.extraQuestions[id];
@@ -125,6 +130,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const stopAudio = useCallback(() => {
     audio.current?.stop();
     audio.current = null;
+    setMedia(null);
   }, []);
 
   const endLive = useCallback(() => {
@@ -136,47 +142,34 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
 
   useEffect(() => endLive, [endLive]); // leaving the page ends the live session
 
-  function start(source: "mic" | "recording", file?: File) {
+  function start(source: Source, file?: File) {
     setError("");
     setNotice("");
     setRecordingEnded(false);
     setStatus({ kind: "starting" });
+    if (source === "mic" && !navigator.mediaDevices?.getUserMedia) {
+      setStatus({ kind: "idle" });
+      setError("The microphone only works when this page is opened as http://localhost:5173 (or over https). Open it that way on this laptop.");
+      return;
+    }
+    // Made here, inside the click: browsers (Safari above all) only let sound start from a click.
+    const ctx = newAudioContext();
+    lastSound.current = Date.now();
+    const onLevel = (v: number) => {
+      level.current = v;
+      if (v > SOUND) lastSound.current = Date.now();
+    };
     const c = connectLive(lectureId, {
-      onOpen: async () => {
+      onOpen: () => {
         c.send({ type: "slide", number: slide });
         c.send({ type: "pace", pace });
-        try {
-          const a = source === "mic" ? await startMicrophone(c.sendAudio) : await startRecording(file!, c.sendAudio);
-          audio.current = a;
-          setStatus({ kind: "live", source, fileName: file?.name });
-          if (source === "recording") {
-            a.ended.then(() => {
-              if (audio.current === a) {
-                audio.current = null;
-                setRecordingEnded(true);
-              }
-            });
-          }
-        } catch (e) {
-          c.close();
-          conn.current = null;
-          setStatus({ kind: "idle" });
-          const name = e instanceof DOMException ? e.name : "";
-          setError(
-            name === "NotAllowedError"
-              ? "The browser blocked the microphone. Allow it from the address bar, then press Start again."
-              : name === "NotFoundError"
-                ? "No microphone was found. Plug one in, or use Demo mode with a recording."
-                : source === "recording"
-                  ? "That file could not be played. Try an MP3, WAV or M4A recording."
-                  : "The microphone could not start. Try again.",
-          );
-        }
       },
       onMessage: (message) => {
         if (message.type === "slide") {
           setSlide(message.number); // the slide followed the talk
           setSlideMoves((n) => n + 1);
+          setMovedAt(Date.now());
+          dispatch({ kind: "slide", number: message.number, auto: true });
         } else dispatch({ kind: "socket", message });
       },
       onClose: (code) => {
@@ -189,6 +182,52 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
       },
     });
     conn.current = c;
+    // The sound starts at once; frames sent before the connection opens are simply dropped.
+    (source === "mic"
+      ? startMicrophone(ctx, c.sendAudio, onLevel)
+      : source === "tab" ? startTabAudio(ctx, c.sendAudio, onLevel) : startRecording(ctx, file!, c.sendAudio, onLevel)).then(
+      (a) => {
+        if (conn.current !== c) return a.stop(); // ended while starting
+        audio.current = a;
+        setMedia(a.media);
+        lastSound.current = Date.now();
+        setStatus({ kind: "live", source, fileName: file?.name });
+        if (source !== "mic") {
+          a.ended.then(() => {
+            if (audio.current === a) {
+              audio.current = null;
+              setMedia(null);
+              setRecordingEnded(true);
+            }
+          });
+        }
+      },
+      (e) => {
+        if (conn.current === c) {
+          c.close();
+          conn.current = null;
+        }
+        setStatus({ kind: "idle" });
+        const name = e instanceof DOMException ? e.name : "";
+        if (source === "tab") {
+          setError(e instanceof Error && e.message === "no-tab-audio"
+            ? 'No sound came with that tab. Try again and tick "Also share tab audio" (Chrome or Edge), or use a downloaded file instead.'
+            : name === "NotAllowedError" ? "" : "Could not listen to that tab. Try again, or use a downloaded file instead.");
+          return;
+        }
+        setError(
+          name === "NotAllowedError" && /system/i.test((e as DOMException).message)
+            ? "Your Mac is blocking the browser from using the microphone. Open System Settings → Privacy & Security → Microphone, turn your browser on, restart the browser, then press Start again."
+            : name === "NotAllowedError"
+            ? "The browser blocked the microphone. Click the icon at the left of the address bar, set Microphone to Allow, then press Start again."
+            : name === "NotFoundError"
+              ? "No microphone was found. Plug one in, or use Demo mode with a recording."
+              : source === "recording"
+                ? "That file could not be played here. Try an MP3, M4A or WAV file (an MP4 video works in most browsers)."
+                : "The microphone could not start. Try again.",
+        );
+      },
+    );
   }
 
   function changeSlide(n: number) {
@@ -196,6 +235,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
     const next = Math.max(1, Math.min(max, n));
     setSlide(next);
     conn.current?.send({ type: "slide", number: next });
+    if (next !== slide && conn.current) dispatch({ kind: "slide", number: next, auto: false });
   }
 
   async function changeMode(next: PollMode) {
@@ -288,8 +328,9 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const alert = alertPoll ? live.alerts[alertPoll.id] : undefined;
   const summaryPoll = [...live.polls].reverse().find((p) => live.summaries[p.id]);
   const isLive = status.kind === "live";
-  // Only the slide's first line (its title), so the card stays small.
-  const slideTitle = slides.find((s) => s.number === slide)?.text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  // Only a slide's first line (its title), so the card stays small.
+  const titleOf = (n: number) => slides.find((s) => s.number === n)?.text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  const slideTitle = titleOf(slide);
 
   return (
     <div className="space-y-4 text-slate-700">
@@ -299,11 +340,14 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
           {isLive ? (
             <>
               <LiveBadge />
-              <span className="text-sm text-slate-600">
-                {status.source === "mic" ? "Listening to your microphone" : recordingEnded ? `Recording finished: ${status.fileName}` : `Playing ${status.fileName}`}
+              <span className="min-w-0 truncate text-sm text-slate-600">
+                {status.source === "mic" ? "Listening to your microphone"
+                  : status.source === "tab" ? (recordingEnded ? "Stopped listening to the other tab" : "Listening to the other tab")
+                  : recordingEnded ? `Recording finished: ${status.fileName}` : `Playing ${status.fileName}`}
               </span>
+              {!recordingEnded && <SoundMeter level={level} lastSound={lastSound} source={status.source} />}
               <button type="button" className={`${secondaryButton} ml-auto`} onClick={endLive}>
-                {status.source === "mic" ? "Stop listening" : "Stop the recording"}
+                {status.source === "recording" ? "Stop the recording" : "Stop listening"}
               </button>
             </>
           ) : status.kind === "starting" ? (
@@ -315,9 +359,12 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               onCancel={() => setStatus({ kind: "idle" })}
               onMic={() => start("mic")}
               onRecording={(f) => start("recording", f)}
+              onTab={() => start("tab")}
             />
           )}
         </div>
+
+        {media && isLive && <RecordingPlayer media={media} />}
 
         <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <Choice label="Polls" value={mode} options={MODES.map((m) => ({ value: m.mode, label: m.label, help: m.help }))} onChange={changeMode} />
@@ -413,8 +460,11 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
         {/* 4. Joining, slide and captions */}
         <div className="space-y-4">
           <JoinCard lectureId={lectureId} session={session} onSession={setSession} />
-          <Card>
-            <Eyebrow>{isLive ? "Following your talk" : "Slide"}</Eyebrow>
+          <Card className={`transition-shadow duration-500 ${now - movedAt < MOVED_SHOWN_MS ? "ring-2 ring-indigo-300" : ""}`}>
+            <div className="flex items-center gap-2">
+              <Eyebrow>{isLive ? "Following your talk" : "Slide"}</Eyebrow>
+              {now - movedAt < MOVED_SHOWN_MS && <Badge tone="indigo">Moved by itself</Badge>}
+            </div>
             <Appear kind="fade" motionKey={String(slideMoves)}>
               <p className="mt-1 font-semibold text-slate-900" aria-live="polite">
                 Slide {slide}{slides.length ? <span className="font-normal text-slate-500"> of {slides.length}</span> : ""}
@@ -429,7 +479,8 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
                 disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">Next ›</button>
             </div>
           </Card>
-          <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive} />
+          <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive}
+            first={live.captionTotal - live.captions.length} marks={live.slideMarks} titleOf={titleOf} />
         </div>
       </div>
     </div>
@@ -437,6 +488,69 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
 }
 
 // ---------- Pieces ----------
+
+const SOUND = 0.04; // louder than this counts as sound reaching the app
+const MOVED_SHOWN_MS = 5000; // how long "Moved by itself" shows
+const QUIET_WARNING_MS = 8000;
+
+/** A small live sound meter, and a plain warning if nothing has been heard for a while. */
+function SoundMeter({ level, lastSound, source }: {
+  level: React.RefObject<number>; lastSound: React.RefObject<number>; source: Source;
+}) {
+  const [shown, setShown] = useState({ level: 0, quiet: false });
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      setShown({ level: level.current ?? 0, quiet: Date.now() - (lastSound.current ?? 0) > QUIET_WARNING_MS });
+    }, 150);
+    return () => window.clearInterval(t);
+  }, [level, lastSound]);
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="flex h-4 items-end gap-0.5" aria-hidden title="Sound reaching the app">
+        {[0.08, 0.2, 0.35, 0.55, 0.75].map((step) => (
+          <span key={step} className={`w-1 rounded-sm transition-colors duration-100 ${shown.level >= step ? "bg-emerald-500" : "bg-slate-200"}`}
+            style={{ height: `${30 + step * 90}%` }} />
+        ))}
+      </span>
+      {shown.quiet && (
+        <span role="status" className="text-xs font-medium text-amber-700">
+          {source === "mic" ? "No sound heard. Check the microphone is on and close enough."
+            : source === "tab" ? "No sound from that tab. Is the lecture playing, and was tab audio shared?"
+            : "No sound heard. Is this part of the recording silent?"}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const clock = (sec: number) => {
+  if (!Number.isFinite(sec)) return "--:--";
+  const s = Math.floor(sec % 60), m = Math.floor(sec / 60) % 60, h = Math.floor(sec / 3600);
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(s).padStart(2, "0")}`;
+};
+
+/** Pause, play and skip through a recorded lecture in demo mode. */
+function RecordingPlayer({ media }: { media: HTMLAudioElement }) {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const update = () => redraw((n) => n + 1);
+    const events = ["timeupdate", "play", "pause", "durationchange", "seeked"];
+    events.forEach((e) => media.addEventListener(e, update));
+    return () => events.forEach((e) => media.removeEventListener(e, update));
+  }, [media]);
+  const duration = Number.isFinite(media.duration) ? media.duration : 0;
+  return (
+    <div className="mt-3 flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-inset ring-slate-200">
+      <button type="button" className={`${secondaryButton} px-3 py-1`} onClick={() => (media.paused ? void media.play() : media.pause())}>
+        {media.paused ? "Play" : "Pause"}
+      </button>
+      <span className="w-24 shrink-0 text-xs tabular-nums text-slate-600">{clock(media.currentTime)} / {clock(duration)}</span>
+      <input type="range" min={0} max={duration || 0} step={1} value={media.currentTime} disabled={!duration}
+        onChange={(e) => { media.currentTime = Number(e.target.value); }}
+        aria-label="Position in the recording" className="h-1.5 flex-1 accent-indigo-600" />
+    </div>
+  );
+}
 
 function Choice<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: { value: T; label: string; help: string }[]; onChange: (v: T) => void;
@@ -458,8 +572,8 @@ function Choice<T extends string>({ label, value, options, onChange }: {
   );
 }
 
-function StartChoices({ consent, onAskConsent, onCancel, onMic, onRecording }: {
-  consent: boolean; onAskConsent: () => void; onCancel: () => void; onMic: () => void; onRecording: (f: File) => void;
+function StartChoices({ consent, onAskConsent, onCancel, onMic, onRecording, onTab }: {
+  consent: boolean; onAskConsent: () => void; onCancel: () => void; onMic: () => void; onRecording: (f: File) => void; onTab: () => void;
 }) {
   const [told, setTold] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -497,7 +611,13 @@ function StartChoices({ consent, onAskConsent, onCancel, onMic, onRecording }: {
         <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="7" y="2.5" width="6" height="10" rx="3" /><path d="M4.5 10a5.5 5.5 0 0 0 11 0M10 15.5V18" /></svg>
         Start live
       </button>
-      <button type="button" className={`${secondaryButton} px-4 py-2`} onClick={() => fileInput.current?.click()}>Demo: play a recording</button>
+      <button type="button" className={`${secondaryButton} px-4 py-2`} onClick={() => fileInput.current?.click()}>Demo: play a recording file</button>
+      {canListenToTab() && (
+        <button type="button" className={`${secondaryButton} px-4 py-2`} onClick={onTab}
+          title='For a lecture playing in another tab. Choose the tab, and tick "Also share tab audio".'>
+          Demo: listen to another tab
+        </button>
+      )}
       <input ref={fileInput} type="file" accept="audio/*" className="sr-only" tabIndex={-1} aria-hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -650,12 +770,24 @@ function AfterPoll({ poll, summary, result }: { poll: Poll; summary: TopicSummar
   );
 }
 
-function Captions({ captions, partial, live }: { captions: string[]; partial: string; live: boolean }) {
+/** Finished sentences in black, words still being said in grey, and a divider at each slide change. */
+function Captions({ captions, partial, live, first, marks, titleOf }: {
+  captions: string[]; partial: string; live: boolean; first: number;
+  marks: { at: number; slide: number; auto: boolean }[]; titleOf: (n: number) => string;
+}) {
+  const divider = (m: { at: number; slide: number; auto: boolean }) => (
+    <p key={`m${m.at}-${m.slide}`} className="flex items-center gap-2 py-1 text-xs font-medium text-indigo-700">
+      <span className="h-px flex-1 bg-indigo-200" aria-hidden />
+      <span className="min-w-0 truncate">Slide {m.slide}{titleOf(m.slide) ? `: ${titleOf(m.slide)}` : ""}{m.auto ? " (followed your talk)" : ""}</span>
+      <span className="h-px flex-1 bg-indigo-200" aria-hidden />
+    </p>
+  );
+  const shownMarks = marks.filter((m) => m.at >= first);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [captions, partial]);
+  }, [captions, partial, marks]);
   return (
     <Card>
       <div className="mb-2 flex items-center gap-2">
@@ -666,7 +798,11 @@ function Captions({ captions, partial, live }: { captions: string[]; partial: st
         {captions.length === 0 && !partial && (
           <p className="py-6 text-center text-sm text-slate-400">{live ? "Waiting for speech…" : "Captions appear here once you go live."}</p>
         )}
-        {captions.map((text, i) => <p key={i} className="text-slate-800">{text}</p>)}
+        {captions.map((text, i) => [
+          ...shownMarks.filter((m) => m.at === first + i).map(divider),
+          <p key={first + i} className="text-slate-800">{text}</p>,
+        ])}
+        {shownMarks.filter((m) => m.at >= first + captions.length).map(divider)}
         {partial && <p className="text-slate-400">{partial}</p>}
       </div>
     </Card>

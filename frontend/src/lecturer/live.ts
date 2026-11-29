@@ -145,6 +145,8 @@ export type LiveState = {
   alerts: Record<string, PollAlert>;
   summaries: Record<string, TopicSummary>;
   extraQuestions: Record<string, CheckInQuestion>; // questions made during class (spoken points)
+  captionTotal: number; // finished sentences so far, including ones scrolled out of `captions`
+  slideMarks: { at: number; slide: number; auto: boolean }[]; // slide changes, placed among the captions
 };
 
 export const emptyLive = (): LiveState => ({
@@ -157,6 +159,8 @@ export const emptyLive = (): LiveState => ({
   alerts: {},
   summaries: {},
   extraQuestions: {},
+  captionTotal: 0,
+  slideMarks: [],
 });
 
 const MAX_CAPTIONS = 60;
@@ -167,7 +171,8 @@ export type LiveAction =
   | { kind: "socket"; message: LiveOut }
   | { kind: "polls"; polls: LivePolls }
   | { kind: "poll"; poll: Poll } // a poll this screen opened or stopped
-  | { kind: "card_gone"; suggestionId: string };
+  | { kind: "card_gone"; suggestionId: string }
+  | { kind: "slide"; number: number; auto: boolean }; // the slide changed (by itself, or by the lecturer)
 
 function upsertPoll(polls: Poll[], poll: Poll): Poll[] {
   const i = polls.findIndex((p) => p.id === poll.id);
@@ -192,6 +197,10 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
     const card = action.poll.status === "open" ? null : state.card; // a new poll replaces any card
     return { ...state, card, polls: upsertPoll(state.polls, action.poll) };
   }
+  if (action.kind === "slide") {
+    const mark = { at: state.captionTotal, slide: action.number, auto: action.auto };
+    return { ...state, slideMarks: [...state.slideMarks.filter((m) => m.at !== mark.at), mark].slice(-50) };
+  }
   if (action.kind === "card_gone") {
     return state.card?.suggestion.id === action.suggestionId ? { ...state, card: null } : state;
   }
@@ -200,7 +209,7 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
     case "partial":
       return { ...state, partial: m.text };
     case "segment":
-      return { ...state, partial: "", captions: [...state.captions, m.segment].slice(-MAX_CAPTIONS) };
+      return { ...state, partial: "", captions: [...state.captions, m.segment].slice(-MAX_CAPTIONS), captionTotal: state.captionTotal + 1 };
     case "coverage": {
       if (!m.coverage.fact_ids.length) return state;
       const covered = new Set(state.covered);

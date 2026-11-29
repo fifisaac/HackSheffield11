@@ -129,6 +129,8 @@ class Live:
                 return
             db.save_live_settings(m.LiveSettings(lecture_id=self.lecture_id, mode=mode))
             self.timing.set_mode(mode)
+        elif kind == "pace" and isinstance(data.get("pace"), str):
+            self.timing.set_pace(data["pace"])  # "normal" or "demo"; anything else is ignored
 
     async def audio_chunks(self):
         while (chunk := await self.audio.get()) is not None:
@@ -154,7 +156,9 @@ class Live:
         coverage = self.coverage.add(segment, self.slide)
         await live.push(self.lecture_id, {"type": "coverage", "coverage": coverage.model_dump()})
         await self.handle(self.timing.on_segment(segment, coverage))
-        moved = self.follow.on_coverage(coverage, time.monotonic())
+        # Which slide the sentence is about, judged without leaning to the slide on screen.
+        guess = self.coverage.words.match(self.lecture_id, segment, None)
+        moved = self.follow.on_coverage(guess, time.monotonic())
         if moved is not None and moved != self.slide:  # the talk moved on: follow it
             self.slide = moved
             await live.push(self.lecture_id, {"type": "slide", "number": moved, "auto": True})

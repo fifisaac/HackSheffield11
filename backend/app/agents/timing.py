@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from models import (CheckInQuestion, Coverage, Fact, MIN_SHOWN, PollDecision, PollMode, PollSuggestion, Signal,
-                    TranscriptSegment)
+                    Slide, TranscriptSegment)
 
 MIN_GAP = 300.0  # seconds between student polls (auto, suggested, Ask now all count)
 START_GAP = 180.0  # nothing in the first 3 minutes (Ask now still works)
@@ -77,11 +77,13 @@ class Pace:
     gap: float  # between student polls
     reject: float  # no new suggestion for this long after one is rejected or ignored
     cooldown: float  # a rejected or ignored question is not offered again for this long
+    pause: float = PAUSE  # seconds of quiet that count as a pause (a natural break in the talk)
 
 
 PACES = {
     "normal": Pace(start=START_GAP, gap=MIN_GAP, reject=REJECT_GAP, cooldown=REJECT_COOLDOWN),
-    "demo": Pace(start=20.0, gap=60.0, reject=30.0, cooldown=120.0),
+    # A recorded lecturer rarely stops for 3 s, so a shorter quiet counts as a pause here.
+    "demo": Pace(start=20.0, gap=60.0, reject=30.0, cooldown=120.0, pause=1.5),
 }
 
 
@@ -89,6 +91,51 @@ def default_pace() -> str:
     """LIVE_PACE=demo in the environment starts every lecture at the demo pace."""
     pace = os.environ.get("LIVE_PACE", "normal").strip().lower()
     return pace if pace in PACES else "normal"
+
+
+# ---------- Topics, from the slide titles ----------
+# A lecture moves through topics, each a run of slides: "Garbage Collection Model 1: Reference
+# Counting", "The Fatal Flaw of Reference Counting", then "Garbage Collection Model 2: Mark-and-Sweep".
+# A slide starts a new topic when its title shares no meaningful word with the titles of the topic
+# so far. Titles such as "Example" or "Visualising ..." carry on the topic they follow.
+
+_TITLE_STOP = set("""a an and are as at be by can do does for from has have how in into is it its of on or our
+so that the their this to vs what when where which who why with your you we us not no all more most
+using use used model part section""".split())
+_CARRY_ON = {"example", "examples", "visualising", "visualizing", "continued", "cont", "demo", "illustration"}
+
+
+def _title(slide: Slide) -> str:
+    return next((line.strip() for line in slide.text.splitlines() if line.strip()), "")
+
+
+def _title_words(title: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z]+", title.lower()):
+        if len(w) < 3 or w in _TITLE_STOP:
+            continue
+        out.add(w[:-1] if w.endswith("s") and len(w) > 4 else w)  # "rules" ~ "rule"
+    return out
+
+
+COMMON_TITLES = 4  # a word in this many titles is the lecture's theme ("type", "memory"), not a topic
+
+
+def topic_starts(slides: list[Slide]) -> set[int]:
+    """Slide numbers that start a new topic (the first slide is not counted)."""
+    ordered = sorted(slides, key=lambda s: s.number)
+    titles = [_title_words(_title(s)) for s in ordered]
+    common = {w for w in set().union(*titles) if sum(w in t for t in titles) >= COMMON_TITLES} if titles else set()
+    starts: set[int] = set()
+    group: set[str] = set()
+    for s, all_words in zip(ordered, titles):
+        words = all_words - common - _CARRY_ON
+        carries_on = bool(all_words & _CARRY_ON) or len(words) == 0  # "Java example" carries on
+        if group and not carries_on and not (words & group):
+            starts.add(s.number)
+            group = set()
+        group |= words
+    return starts
 
 
 @dataclass
@@ -128,12 +175,16 @@ def _topic(fact: Fact | None, question: CheckInQuestion) -> str:
 
 class Timing:
     def __init__(self, lecture_id: str, questions: list[CheckInQuestion], facts: list[Fact],
-                 clock=time.monotonic, mode: PollMode = "auto_and_suggestions", pace: str | None = None):
+                 clock=time.monotonic, mode: PollMode = "auto_and_suggestions", pace: str | None = None,
+                 slides: list[Slide] | None = None):
         self.lecture_id = lecture_id
         self.clock = clock
         self.mode: PollMode = mode
         self.pace_name = pace if pace in PACES else default_pace()
         self.pace = PACES[self.pace_name]
+        # With slide titles, a change of topic is the strong moment for an auto poll, and a slide
+        # change inside a topic only gives a suggestion. Without them, every slide change counts.
+        self.topic_starts: set[int] | None = topic_starts(slides) if slides else None
         self.facts = {f.id: f for f in facts}
         self.questions: dict[str, CheckInQuestion] = {}
         self.by_fact: dict[str, list[CheckInQuestion]] = {}
@@ -245,8 +296,13 @@ class Timing:
             return []
         before = self.current_slide
         self.previous_slide, self.current_slide = before, number
-        if before is not None and any(f in self.covered for f in self.slide_facts.get(before, set())):
+        taught = before is not None and any(f in self.covered for f in self.slide_facts.get(before, set()))
+        if taught:
             self._arm("slide_change", now)
+        # Moving forward into a new topic, after teaching something: the topic just finished.
+        if (taught and self.topic_starts is not None and number > before
+                and any(before < n <= number for n in self.topic_starts)):
+            self._arm("topic_change", now)
         return self._consider(now)
 
     def tick(self) -> list:
@@ -260,7 +316,7 @@ class Timing:
         if self.poll_open_since is not None and now - self.poll_open_since >= POLL_OPEN_MAX:
             self.poll_open_since = self.open_question = None
         if (self.last_speech is not None and not self.mid_sentence and self.last_on_topic
-                and now - self.last_speech >= PAUSE and self.paused_after != self.last_speech):
+                and now - self.last_speech >= self.pace.pause and self.paused_after != self.last_speech):
             self.paused_after = self.last_speech
             self._arm("pause", now)
         return out + self._consider(now)
@@ -351,7 +407,7 @@ class Timing:
 
     def _fresh(self, now: float) -> list[Signal]:
         self.armed = {s: t for s, t in self.armed.items() if now - t <= ARMED}
-        return [s for s in ("slide_change", "slide_covered", "signpost", "pause") if s in self.armed]
+        return [s for s in ("topic_change", "slide_change", "slide_covered", "signpost", "pause") if s in self.armed]
 
     def _usable(self, q: CheckInQuestion) -> bool:
         """Never asked in this lecture and never stopped."""
@@ -417,7 +473,9 @@ class Timing:
         if not signals:
             return []
 
-        strong = "pause" in signals and ("slide_covered" in signals or "slide_change" in signals)
+        # A topic finished, then a pause. Without slide titles, any slide change counts as a topic.
+        ended_topic = "topic_change" in signals or ("slide_change" in signals and self.topic_starts is None)
+        strong = "pause" in signals and ("slide_covered" in signals or ended_topic)
         ranked = self._rank(self._candidates())
 
         # 2. Strong moment: an auto poll with a pass question, if the mode allows.
@@ -427,7 +485,9 @@ class Timing:
             self._sent(q.id)
             return [AutoPoll(question=q, signals=signals)]
         # A topic just ended but no pause yet: wait a few seconds, it may become a strong moment.
-        ended = [self.armed[s] for s in ("slide_covered", "slide_change") if s in self.armed]
+        ended = [self.armed[s] for s in ("slide_covered", "topic_change") if s in self.armed]
+        if self.topic_starts is None and "slide_change" in self.armed:
+            ended.append(self.armed["slide_change"])
         if auto_ok and ended and "pause" not in signals and now - max(ended) < HOLD:
             return []
         if not can_suggest:

@@ -322,7 +322,7 @@ class Coverage(Model):
     on_topic: bool  # false for admin, jokes, stories: never becomes a question
 
 
-Signal = Literal["slide_change", "slide_covered", "signpost", "pause", "weak_result"]
+Signal = Literal["slide_change", "slide_covered", "signpost", "pause", "weak_result", "topic_change"]  # topic_change: a new topic starts (slide titles)
 
 
 class PollSuggestion(Model):

@@ -196,6 +196,14 @@ fq = D.t.questions[fu.question_id]
 assert fq.fact_id == auto.question.fact_id or fq.slide == auto.question.slide
 D.t.set_pace("silly")
 assert D.t.pace_name == "demo"
+P = Lecture(); P.t.set_pace("demo")
+P.say(30, "A port is just a number that identifies which application on the host gets the data.")
+P.tick(31.6)
+assert "pause" in P.t.armed, "demo counts 1.5 s of quiet as a pause"
+N = Lecture()
+N.say(30, "A port is just a number that identifies which application on the host gets the data.")
+N.tick(31.6)
+assert "pause" not in N.t.armed, "normal needs 3 s"
 print("OK  demo pace: 20 s warm-up, 60 s gap; follow-up is a different question on the same fact or slide")
 
 # 14. A rejected question is not offered again for 10 minutes, even when it is the only one left
@@ -233,6 +241,27 @@ for _ in range(len(bank)):
     assert got.id != bank[0].id
     T.t.closed(got.id, 0, 0, 0)
 print("OK  restore: questions asked before a restart are not asked again")
+
+# 17. Topics from slide titles: a new topic + pause is the strong moment; a slide change inside a
+#     topic only gives a suggestion. "Example" titles carry on; words in many titles do not join topics.
+from app.agents.timing import topic_starts
+TITLED = [Slide(number=1, text="Transport layer basics\nA port is..."), Slide(number=2, text="Transport layer: the handshake"),
+          Slide(number=3, text="Application protocols"), Slide(number=4, text="TCP and UDP")]
+assert topic_starts(TITLED) == {3, 4}, topic_starts(TITLED)
+assert topic_starts([Slide(number=1, text="Type equivalence"), Slide(number=2, text="Java example"),
+                     Slide(number=3, text="Soundness of programs")]) == {3}
+def titled():
+    x = Lecture()
+    x.t = Timing("lec", bank, facts, clock=lambda: x.now, slides=TITLED)
+    return x
+W = titled(); W.slide(185, 1); W.say(190, SLIDE1[0])
+out = W.slide(195, 2) + W.tick(199)                       # same topic, then a pause
+assert any(isinstance(o, PollSuggestion) for o in out) and not any(isinstance(o, AutoPoll) for o in out), out
+T = titled(); T.slide(185, 1); T.say(190, SLIDE1[0])
+assert T.slide(195, 3) == []                               # a new topic: hold for a pause
+auto = one(T.tick(199), AutoPoll)
+assert "topic_change" in auto.signals and auto.question.fact_id == "f1", auto
+print("OK  topics: a new topic + pause sends an auto poll; a slide change inside a topic only suggests")
 
 for s in list(L.t.suggested.values()) + list(S.t.suggested.values()):
     PollSuggestion.model_validate(s.model_dump())

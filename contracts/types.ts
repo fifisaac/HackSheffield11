@@ -126,7 +126,7 @@ export type Coverage = {
   on_topic: boolean;
 };
 
-export type Signal = "slide_change" | "slide_covered" | "signpost" | "pause" | "weak_result";
+export type Signal = "slide_change" | "slide_covered" | "signpost" | "pause" | "weak_result" | "topic_change";
 
 export type PollSuggestion = {
   id: string;
