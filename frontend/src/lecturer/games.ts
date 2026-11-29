@@ -40,13 +40,14 @@ export function loadBuildNotes(lectureId: string): Promise<string[]> {
 export function buildNotes(events: PipelineEvent[]): string[] {
   let start = -1; // the latest build only: a rebuild logs its own skips
   events.forEach((e, i) => { if (e.agent === "system" && e.message.startsWith("Building games")) start = i; });
-  if (start < 0) return [];
-  return events
+  const byEye = events.filter((e) => e.agent === "parser" && e.message.startsWith("Check by eye:")).slice(-1).map((e) => e.message);
+  if (start < 0) return byEye;
+  return byEye.concat(events
     .slice(start + 1)
     .filter((e) =>
       (e.agent === "router" && e.message.startsWith("Skipped ")) ||
       (e.agent === "builder" && /^(Could not build|Dropped) /.test(e.message)))
-    .map((e) => e.message.replace(/^Skipped ([^:]+): /, (_, game: string) => `No ${game}: `));
+    .map((e) => e.message.replace(/^Skipped ([^:]+): /, (_, game: string) => `No ${game}: `)));
 }
 
 export async function setReleased(game: Game, released: boolean): Promise<Game> {
