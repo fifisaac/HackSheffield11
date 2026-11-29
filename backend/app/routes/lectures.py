@@ -170,6 +170,8 @@ def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashb
             if all(marking.is_finished(item, tries.get((user, item.id), [])) for item in game.items)
         )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
+    for poll in db.get_polls(lecture_id):  # answering a live poll counts as taking part
+        active |= {a.user_id for a in db.get_attempts(poll.id)}
     students = db.student_ids(lecture_id)  # demo accounts still in the file, plus this lecture's guests
     return m.Dashboard(
         students_total=len(students),

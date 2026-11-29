@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
 import type { Fact, FactResult, GameType } from "../shared/contracts";
 import { type ClassResults, describeFact, loadClassResults, sourceLabel } from "./dashboard";
+import PollHistory from "./PollHistory";
 
 const REFRESH_MS = 10_000; // results update while the lecture goes on
 const STRUGGLING = 0.6; // under 60% right first time: worth going over again
@@ -75,6 +76,8 @@ export default function ClassResults({ lectureId }: { lectureId: string }) {
         <Stat label="Worth going over again" value={String(struggling)}
           note={`ideas under ${STRUGGLING * 100}% right first time`} />
       </dl>
+
+      <PollHistory lectureId={lectureId} weakTopics title="Live polls in this lecture" />
 
       <section className="space-y-2" aria-labelledby="ideas">
         <h2 id="ideas" className="text-lg font-semibold">Ideas the class finds hardest</h2>

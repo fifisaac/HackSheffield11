@@ -115,6 +115,13 @@ async def close(poll_id: str) -> m.Poll | None:
         return None
     answered, correct, confused = raw_counts(poll)
     session(poll.lecture_id).timing.closed(poll.question_id, answered, correct, confused)
+    await write_summary(poll)
+    return poll
+
+
+async def write_summary(poll: m.Poll) -> None:
+    """The topic summary for a finished poll (closed by time or stopped), once at least
+    MIN_ANSWERS answered. Never fails the caller."""
     question, fact = db.get_question(poll.question_id), None
     if question is not None:
         fact = db.get_fact(question.key.fact_id)
@@ -129,7 +136,6 @@ async def close(poll_id: str) -> m.Poll | None:
             db.save_summary(summary)
             pipeline.log(poll.lecture_id, db.get_lecture(poll.lecture_id).stage, "topic_summary",
                          f"Summary for poll {poll.id} ({summary.source})")
-    return poll
 
 
 def stop(poll: m.Poll) -> m.Poll | None:

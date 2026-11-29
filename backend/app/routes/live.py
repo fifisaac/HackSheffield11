@@ -214,6 +214,7 @@ async def stop(poll_id: str, user: m.User = Depends(lecturer_user)) -> m.Poll:
     if stopped is None:
         raise HTTPException(409, "That poll is already closed")
     await live.push(poll.lecture_id, {"type": "poll_results", "result": live.stats(stopped).model_dump()})
+    await live.write_summary(stopped)  # a stopped poll with answers gets its summary too
     return stopped
 
 

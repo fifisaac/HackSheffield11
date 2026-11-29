@@ -779,6 +779,7 @@ check(f"/api/polls/{p1['id']}/stop", None, "post", 404, c=lec2)
 stopped = check(f"/api/polls/{p1['id']}/stop", m.Poll, "post").json()
 assert stopped["status"] == "stopped"
 check(f"/api/polls/{p1['id']}/stop", None, "post", 409)
+assert any(x["poll_id"] == p1["id"] for x in check(LV + "/polls", None).json()["summaries"]), "a stopped poll with answers gets a summary"
 check(f"/api/student/polls/{p1['id']}/answer", None, "post", 409, c=s3, json={"response": right})
 assert next(q for q in check(LV + "/questions", None).json() if q["id"] == q1["id"])["stopped"] is True
 assert check(SP, None, c=stu).json() is None
@@ -903,6 +904,8 @@ check(f"/api/student/lectures/{lv}/recap", None, "get", 403, c=lec)
 demo_students = {u["id"] for u in json.loads((REPO / "backend/app/demo_accounts.json").read_text())["accounts"] if u["role"] == "student"}
 assert check(LV + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students) + 1, "guests count in their lecture"
 assert check(L + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students), "but not in other lectures"
+dash = check(LV + "/dashboard", m.Dashboard).json()
+assert dash["students_active"] == dash["students_total"] == len(demo_students) + 1, ("poll answerers take part, guests too", dash)
 # Stop new joins: new guests refused, the same guest may rescan.
 assert not check(LV + "/stop_joins", m.JoinSession, "post").json()["joins_open"]
 ok(client().post(f"/api/join/{js['code']}"), 403)

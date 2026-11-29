@@ -3,6 +3,7 @@ import { MIN_ANSWERS } from "../../../contracts/types";
 import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { canListenToTab, newAudioContext, startMicrophone, startRecording, startTabAudio, type AudioSource } from "./audio";
 import JoinCard from "./JoinCard";
+import PollHistory from "./PollHistory";
 import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, quietButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
   askNow,
@@ -456,6 +457,10 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               <AfterPoll poll={summaryPoll} summary={live.summaries[summaryPoll.id]} result={live.results[summaryPoll.id]} />
             </Appear>
           )}
+          {/* 4. Every finished poll stays here, with its totals and summary. */}
+          <Card>
+            <PollHistory lectureId={lectureId} />
+          </Card>
         </div>
 
         {/* 4. Joining, slide and captions */}
