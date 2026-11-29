@@ -121,8 +121,18 @@ def verdicts(facts: list[m.Fact]) -> str:
     return ", ".join(f"{n} {v}" for v, n in counts.items())
 
 
+def auto_approve(facts: list[m.Fact]) -> list[m.Fact]:
+    """Facts that passed both the reviewer and the grounding check are approved automatically.
+    Flagged and rejected facts stay pending and are never used unless the lecturer approves one.
+    A decision the lecturer already made is never changed."""
+    return [f.model_copy(update={"approval": "approved"})
+            if f.approval == "pending" and f.review is not None and f.review.verdict == "pass" else f
+            for f in facts]
+
+
 async def run(lecture_id: str) -> None:
-    """From an uploaded PDF to facts awaiting approval. Started in the background by the upload route."""
+    """From an uploaded PDF to a ready lecture: facts checked and approved automatically, check-in
+    questions written and games built (not released). Started in the background by the upload route."""
     agents = get_agents()
     stage: m.Stage = "uploaded"
     try:
@@ -149,13 +159,15 @@ async def run(lecture_id: str) -> None:
         out, secs = await call("reviewer", agents.review_facts, facts, slides, transcript)
         reviewed = clean_facts(lecture_id, checked("reviewer", FactsAdapter, out), keep={f.id for f in facts})
         log(lecture_id, stage, "reviewer", f"Reviewed {len(reviewed)} facts: {verdicts(reviewed)} ({secs:.1f} s)")
-        reviewed = check_grounding(lecture_id, stage, reviewed, slides, transcript)
+        reviewed = auto_approve(check_grounding(lecture_id, stage, reviewed, slides, transcript))
         db.save_facts(reviewed)
+        approved = sum(f.approval == "approved" for f in reviewed)
+        log(lecture_id, stage, "system",
+            f"Approved {approved} facts that passed both checks; left out {len(reviewed) - approved}")
 
-        stage = "awaiting_approval"
-        advance(lecture_id, stage)
-        log(lecture_id, stage, "system", "Waiting for lecturer approval")
-        await prepare_bank(lecture_id)  # after the stage moves, so the upload screen is not kept waiting
+        log(lecture_id, stage, "question_prep", "Writing check-in questions")
+        await prepare_bank(lecture_id)  # before the games, so the lecture is complete when it reads "ready"
+        await auto_build(lecture_id)
     except AgentFailed as e:
         advance(lecture_id, "failed")
         log(lecture_id, "failed", e.agent, f"Failed: {e}")
@@ -185,12 +197,37 @@ async def prepare_bank(lecture_id: str) -> None:
         live.reset(lecture_id)  # the next live call builds timing from the new bank
 
 
-async def build(lecture_id: str) -> list[m.Game]:
-    """The approval gate. Only the lecturer starts this, and only approved facts go on to the builders."""
+async def auto_build(lecture_id: str) -> None:
+    """The end of an upload: games from the approved facts, then "ready" with a one-line summary.
+    The lecture is ready even with no games, so its questions can still be used live."""
+    try:
+        if db.get_facts(lecture_id, approved_only=True):
+            await build(lecture_id, allowed={"reviewing"}, on_fail="ready")
+        else:
+            advance(lecture_id, "ready")
+            log(lecture_id, "ready", "system", "No games: no facts passed the checks")
+    except GateClosed as e:  # only if something else changed the stage meanwhile
+        advance(lecture_id, "ready")
+        log(lecture_id, "ready", "system", f"No games: {e}")
+    except AgentFailed:
+        pass  # build() moved the lecture to "ready" and logged why
+    # No await between the last stage change and this line, so the progress stream (which stops
+    # at "ready") still sends it.
+    questions, games = len(db.get_questions(lecture_id)), len(db.get_games(lecture_id))
+    log(lecture_id, "ready", "system",
+        f"{questions} question{'s' if questions != 1 else ''} and {games} game{'s' if games != 1 else ''} ready")
+
+
+async def build(lecture_id: str, allowed: set[str] | None = None, on_fail: m.Stage | None = None) -> list[m.Game]:
+    """Games from the approved facts only. Started by the upload (auto_build) or by the lecturer
+    (a rebuild, or a lecture uploaded before facts were approved automatically). If building
+    fails, the lecture goes back to `on_fail`, by default the stage it was in."""
+    lecture = db.get_lecture(lecture_id)
+    on_fail = on_fail or (lecture.stage if lecture and lecture.stage in ("awaiting_approval", "ready") else "awaiting_approval")
     approved = db.get_facts(lecture_id, approved_only=True)
     if not approved:
         raise GateClosed("Approve at least one fact before building games")
-    if not db.set_stage_if(lecture_id, {"awaiting_approval", "ready"}, "building"):
+    if not db.set_stage_if(lecture_id, allowed or {"awaiting_approval", "ready"}, "building"):
         raise GateClosed("This lecture is not waiting for approval, or is already building")
     log(lecture_id, "building", "system", f"Building games from {len(approved)} approved facts")
     try:
@@ -202,8 +239,8 @@ async def build(lecture_id: str) -> list[m.Game]:
                 raise AgentFailed("builder", f"game {g.game_id} uses a fact that is not approved")
         db.replace_unreleased_games(lecture_id, games)
     except AgentFailed as e:
-        advance(lecture_id, "awaiting_approval")  # nothing was saved; the lecturer can try again
-        log(lecture_id, "awaiting_approval", e.agent, f"Building failed: {e}")
+        advance(lecture_id, on_fail)  # nothing was saved; the lecturer can try again
+        log(lecture_id, on_fail, e.agent, f"Building failed: {e}")
         raise
     advance(lecture_id, "ready")
     log(lecture_id, "ready", "builder", f"{len(games)} new games ready to preview ({secs:.1f} s)")

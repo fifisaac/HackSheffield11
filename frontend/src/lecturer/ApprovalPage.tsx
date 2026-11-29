@@ -51,7 +51,7 @@ export default function ApprovalPage() {
     setBuilding(true);
     try {
       await buildGames(lectureId);
-      navigate(`/lecturer/lectures/${lectureId}/release`);
+      navigate(`/lecturer/lectures/${lectureId}/dashboard?tab=prepare`);
     } catch {
       setError("The games could not be built. Try again.");
       setBuilding(false);
@@ -73,16 +73,16 @@ export default function ApprovalPage() {
   return (
     <section className="space-y-4">
       <header className="space-y-1">
-        <h1 className="text-xl font-semibold">Approve the facts</h1>
-        <p>Nothing reaches students until you approve it. Check each fact against its source.</p>
+        <h1 className="text-xl font-semibold">Review facts (optional)</h1>
+        <p>Facts that passed both checks are already in use. Hide any you do not want, then rebuild the games. Facts the checker was unsure about are left out unless you use them.</p>
         {USE_SAMPLES && <p className="text-sm text-gray-600">Sample mode: decisions are not saved.</p>}
       </header>
 
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-gray-300 bg-white py-2">
-        <span aria-live="polite">{decided} of {facts.length} decided, {approved} approved</span>
-        <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={decided < facts.length || approved === 0 || building} onClick={finish}>
-          {building ? "Building games..." : decided < facts.length ? "Decide every fact to continue" : "Build games from approved facts"}
+        <span aria-live="polite">{approved} in use, {facts.length - decided} left out, {decided - approved} hidden by you</span>
+        <button className="rounded bg-indigo-600 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={approved === 0 || building} onClick={finish}>
+          {building ? "Building games..." : "Rebuild games"}
         </button>
       </div>
 
@@ -103,7 +103,7 @@ export default function ApprovalPage() {
                 )}
                 {fact.edited && <span className="rounded bg-gray-100 px-2 py-0.5">Edited by you</span>}
                 <span className="ml-auto">
-                  {fact.approval === "approved" ? "Approved" : fact.approval === "rejected" ? "Rejected" : "Not decided"}
+                  {fact.approval === "approved" ? "In use" : fact.approval === "rejected" ? "Hidden" : "Left out"}
                 </span>
               </div>
 
@@ -131,7 +131,7 @@ export default function ApprovalPage() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button className="rounded bg-green-800 px-3 py-1 text-white disabled:opacity-40"
                     disabled={saving === fact.id || fact.approval === "approved"} onClick={() => decide(fact, "approved")}>
-                    Approve
+                    Use
                   </button>
                   <button className="rounded border border-gray-500 px-3 py-1 disabled:opacity-40"
                     disabled={saving === fact.id} onClick={() => setEditing(fact.id)}>
@@ -139,7 +139,7 @@ export default function ApprovalPage() {
                   </button>
                   <button className="rounded border border-red-700 px-3 py-1 text-red-800 disabled:opacity-40"
                     disabled={saving === fact.id || fact.approval === "rejected"} onClick={() => decide(fact, "rejected")}>
-                    Reject
+                    Hide
                   </button>
                 </div>
               )}

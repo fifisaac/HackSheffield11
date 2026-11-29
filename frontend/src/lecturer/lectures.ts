@@ -29,6 +29,11 @@ export async function getLecture(lectureId: string): Promise<Lecture> {
   return api<Lecture>(`/lectures/${encodeURIComponent(lectureId)}`);
 }
 
+export async function renameLecture(lectureId: string, title: string): Promise<Lecture> {
+  if (USE_SAMPLES) return { id: lectureId, title, stage: "ready" };
+  return api<Lecture>(`/lectures/${encodeURIComponent(lectureId)}`, { method: "PATCH", body: JSON.stringify({ title }) });
+}
+
 export async function uploadLecture(file: File, title: string): Promise<Lecture> {
   if (USE_SAMPLES) return { id: sample.id, title, stage: "uploaded" };
   const body = new FormData();
@@ -37,16 +42,20 @@ export async function uploadLecture(file: File, title: string): Promise<Lecture>
   return api<Lecture>("/lectures", { method: "POST", body });
 }
 
-/** The stream is over once the pipeline waits for the lecturer, finishes or fails. */
+/** The stream is over once the lecture is ready or failed (or, for older lectures, waits for the lecturer). */
 export const isLastStage = (stage: Stage) =>
   stage === "awaiting_approval" || stage === "ready" || stage === "failed";
 
 const SAMPLE_STEPS: [Stage, PipelineEvent["agent"], string][] = [
   ["uploaded", "parser", "Read 4 slides"],
   ["extracting", "extractor", "Found 12 candidate facts"],
+  ["reviewing", "reviewer", "Reviewed 12 facts: 10 pass, 1 flag, 1 reject"],
   ["reviewing", "grounding", "Checked every quote against its source"],
-  ["reviewing", "reviewer", "Reviewed 12 facts"],
-  ["awaiting_approval", "system", "Waiting for lecturer approval"],
+  ["reviewing", "system", "Approved 10 facts that passed both checks; left out 2"],
+  ["reviewing", "question_prep", "Prepared 18 check-in questions: 16 pass, 2 borderline"],
+  ["building", "system", "Building games from 10 approved facts"],
+  ["ready", "builder", "4 new games ready to preview"],
+  ["ready", "system", "18 questions and 4 games ready"],
 ];
 
 /** Calls onEvent for each progress update. Returns a function that stops watching. */

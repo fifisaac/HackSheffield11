@@ -301,6 +301,15 @@ def _fail_interrupted(conn: sqlite3.Connection) -> None:
         ))
 
 
+def set_title(lecture_id: str, title: str) -> m.Lecture:
+    lecture = get_lecture(lecture_id)
+    if lecture is None:
+        raise KeyError(lecture_id)
+    with connect() as conn:
+        conn.execute("UPDATE lectures SET doc = json_set(doc, '$.title', ?) WHERE id = ?", (title, lecture_id))
+    return get_lecture(lecture_id)
+
+
 def set_stage(lecture_id: str, stage: m.Stage) -> m.Lecture:
     lecture = get_lecture(lecture_id)
     if lecture is None:

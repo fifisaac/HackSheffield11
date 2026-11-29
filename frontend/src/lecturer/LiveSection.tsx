@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { focusRing, primaryButton, secondaryButton } from "../games/ui";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { CheckInQuestion, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { startMicrophone, startRecording, type AudioSource } from "./audio";
+import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
   askNow,
   askSuggestion,
@@ -22,7 +22,7 @@ import {
   shown,
   statusOf,
   stopPoll,
-  type Card,
+  type Card as Suggestion,
   type LiveConnection,
   type Pace,
 } from "./live";
@@ -38,7 +38,7 @@ const PACES: { pace: Pace; label: string; help: string }[] = [
   { pace: "demo", label: "Demo", help: "For rehearsals: first poll after 20 seconds, then at most one a minute." },
 ];
 
-const REASON: Record<Card["suggestion"]["reason"], string> = {
+const REASON: Record<Suggestion["suggestion"]["reason"], string> = {
   moment: "Good moment",
   follow_up: "Follow-up: the last poll went badly",
   spoken: "You said this aloud (not on a slide)",
@@ -218,7 +218,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
     }
   }
 
-  const ask = (card: Card, editedText?: string) =>
+  const ask = (card: Suggestion, editedText?: string) =>
     act("ask", async () => {
       try {
         dispatch({ kind: "poll", poll: await askSuggestion(lectureId, card.suggestion.id, editedText) });
@@ -228,7 +228,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
       }
     });
 
-  const reject = (card: Card) =>
+  const reject = (card: Suggestion) =>
     act("reject", async () => {
       dispatch({ kind: "card_gone", suggestionId: card.suggestion.id });
       await rejectSuggestion(lectureId, card.suggestion.id).catch(() => undefined); // gone either way
@@ -268,15 +268,12 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   return (
     <div className="space-y-4 text-slate-700">
       {/* 1. Start, and how polls behave */}
-      <Panel>
+      <Card className={isLive ? "ring-2 ring-rose-200" : ""}>
         <div className="flex flex-wrap items-center gap-3">
           {isLive ? (
             <>
-              <span className="inline-flex items-center gap-2 font-semibold text-slate-900">
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-600 motion-reduce:animate-none" aria-hidden />
-                Live
-              </span>
-              <span className="text-sm text-slate-500">
+              <LiveBadge />
+              <span className="text-sm text-slate-600">
                 {status.source === "mic" ? "Listening to your microphone" : recordingEnded ? `Recording finished: ${status.fileName}` : `Playing ${status.fileName}`}
               </span>
               <button type="button" className={`${secondaryButton} ml-auto`} onClick={endLive}>
@@ -284,7 +281,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               </button>
             </>
           ) : status.kind === "starting" ? (
-            <span className="text-slate-500">Connecting…</span>
+            <span className="inline-flex items-center gap-2 text-slate-600"><Spinner /> Connecting…</span>
           ) : (
             <StartChoices
               consent={status.kind === "consent"}
@@ -300,34 +297,43 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
           <Choice label="Polls" value={mode} options={MODES.map((m) => ({ value: m.mode, label: m.label, help: m.help }))} onChange={changeMode} />
           <Choice label="Timing" value={pace} options={PACES.map((p) => ({ value: p.pace, label: p.label, help: p.help }))} onChange={changePace} />
         </div>
-      </Panel>
+      </Card>
 
-      {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">{error}</p>}
-      {notice && <p aria-live="polite" className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{notice}</p>}
+      {error && <Appear><p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-900">{error}</p></Appear>}
+      {notice && <Appear kind="fade"><p aria-live="polite" className="rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200">{notice}</p></Appear>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
           {alert && dismissedAlert !== alert.poll_id && (
-            <AlertBanner alert={alert} onDismiss={() => setDismissedAlert(alert.poll_id)} />
+            <Appear motionKey={alert.poll_id}>
+              <AlertBanner alert={alert} onDismiss={() => setDismissedAlert(alert.poll_id)} />
+            </Appear>
           )}
 
           {/* 2. Now: the open poll, or a suggestion, and Ask now */}
-          <Panel>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">{openPoll ? "Poll running" : live.card ? "Good time to ask" : "Check-in polls"}</h2>
-              <button type="button" className={`${primaryButton} ml-auto`} onClick={askNowClick} disabled={!!openPoll || busy !== null}
+          <Card tone={openPoll ? "indigo" : "neutral"}>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <div>
+                <Eyebrow tone={openPoll || live.card ? "indigo" : "neutral"}>{openPoll ? "Poll running" : live.card ? "Suggestion" : "Check-in polls"}</Eyebrow>
+                <h2 className="text-lg font-semibold text-slate-900">{openPoll ? "Students are answering" : live.card ? "Good time to ask" : "Nothing running"}</h2>
+              </div>
+              <button type="button" className={`${primaryButton} ml-auto px-4 py-2`} onClick={askNowClick} disabled={!!openPoll || busy !== null}
                 title={openPoll ? "Wait for the current poll to finish" : "Send the best unused question now"}>
                 Ask now
               </button>
             </div>
             {openPoll ? (
-              <OpenPoll poll={openPoll} question={question(openPoll.question_id)} result={live.results[openPoll.id]} now={now}
-                stopping={busy === "stop"} onStop={() => stop(openPoll)} />
+              <Appear motionKey={openPoll.id}>
+                <OpenPoll poll={openPoll} question={question(openPoll.question_id)} result={live.results[openPoll.id]} now={now}
+                  stopping={busy === "stop"} onStop={() => stop(openPoll)} />
+              </Appear>
             ) : live.card ? (
-              <SuggestionCard key={live.card.suggestion.id} card={live.card} now={now} busy={busy !== null}
-                onAsk={(text) => ask(live.card!, text)} onReject={() => reject(live.card!)} />
+              <Appear motionKey={live.card.suggestion.id}>
+                <SuggestionCard key={live.card.suggestion.id} card={live.card} now={now} busy={busy !== null}
+                  onAsk={(text) => ask(live.card!, text)} onReject={() => reject(live.card!)} />
+              </Appear>
             ) : (
-              <p className="text-sm text-slate-500">
+              <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
                 {mode === "off"
                   ? "Automatic polls are off. Press Ask now whenever you want to check understanding."
                   : isLive
@@ -335,32 +341,35 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
                     : "Start the live session and suggestions will appear here. Ask now works at any time."}
               </p>
             )}
-          </Panel>
+          </Card>
 
           {/* 3. After the poll: the topic summary, prominent */}
           {summaryPoll && (
-            <AfterPoll poll={summaryPoll} summary={live.summaries[summaryPoll.id]} result={live.results[summaryPoll.id]} />
+            <Appear kind="fade" motionKey={summaryPoll.id}>
+              <AfterPoll poll={summaryPoll} summary={live.summaries[summaryPoll.id]} result={live.results[summaryPoll.id]} />
+            </Appear>
           )}
         </div>
 
         {/* 4. Slide and captions */}
         <div className="space-y-4">
-          <Panel>
+          <Card>
             <div className="flex items-center gap-2">
               <button type="button" className={secondaryButton} onClick={() => changeSlide(slide - 1)} disabled={slide <= 1} aria-label="Previous slide">
                 ‹ Prev
               </button>
               <p className="flex-1 text-center font-semibold text-slate-900" aria-live="polite">
-                Slide {slide}{slides.length ? ` of ${slides.length}` : ""}
+                Slide {slide}{slides.length ? <span className="font-normal text-slate-500"> of {slides.length}</span> : ""}
               </p>
               <button type="button" className={secondaryButton} onClick={() => changeSlide(slide + 1)}
                 disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">
                 Next ›
               </button>
             </div>
-            {currentSlide && <p className="mt-2 line-clamp-2 text-sm text-slate-500">{currentSlide.text}</p>}
+            {slides.length > 0 && <Bar value={(slide / slides.length) * 100} className="mt-3 h-1" />}
+            {currentSlide && <p className="mt-3 line-clamp-2 text-sm text-slate-500">{currentSlide.text}</p>}
             <p className="mt-2 text-xs text-slate-400">Move the slide here when you move it in class, so polls match what you are teaching.</p>
-          </Panel>
+          </Card>
           <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive} />
         </div>
       </div>
@@ -370,26 +379,22 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
 
 // ---------- Pieces ----------
 
-function Panel({ children }: { children: ReactNode }) {
-  return <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">{children}</section>;
-}
-
 function Choice<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: { value: T; label: string; help: string }[]; onChange: (v: T) => void;
 }) {
   const help = options.find((o) => o.value === value)?.help;
   return (
     <fieldset>
-      <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</legend>
-      <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+      <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</legend>
+      <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
         {options.map((o) => (
           <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}
-            className={`rounded-md px-3 py-1 text-sm font-medium ${o.value === value ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"} ${focusRing}`}>
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none ${o.value === value ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"} ${focusRing}`}>
             {o.label}
           </button>
         ))}
       </div>
-      <p className="mt-1 text-xs text-slate-500">{help}</p>
+      <p className="mt-1.5 text-xs text-slate-500">{help}</p>
     </fieldset>
   );
 }
@@ -401,32 +406,39 @@ function StartChoices({ consent, onAskConsent, onCancel, onMic, onRecording }: {
   const fileInput = useRef<HTMLInputElement>(null);
   if (consent) {
     return (
-      <div className="w-full space-y-3">
-        <h2 className="font-semibold text-slate-900">Before you start the microphone</h2>
-        <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Tell the room that live captions are on.</li>
-          <li>What you say is turned into text as you talk. The sound itself is never saved; the captions are saved with this lecture.</li>
-          <li>Students stay anonymous. You only ever see class totals.</li>
-        </ul>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={told} onChange={(e) => setTold(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
-          I have told the room
-        </label>
-        <div className="flex gap-2">
-          <button type="button" className={primaryButton} disabled={!told} onClick={onMic}>Start microphone</button>
-          <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
+      <Appear className="w-full">
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold text-slate-900">Before you start the microphone</h2>
+          <ul className="space-y-1.5 text-sm">
+            <li className="flex gap-2"><span className="text-indigo-600" aria-hidden>●</span>Tell the room that live captions are on.</li>
+            <li className="flex gap-2"><span className="text-indigo-600" aria-hidden>●</span>What you say is turned into text as you talk. The sound itself is never saved; the captions are saved with this lecture.</li>
+            <li className="flex gap-2"><span className="text-indigo-600" aria-hidden>●</span>Students stay anonymous. You only ever see class totals.</li>
+          </ul>
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
+            <input type="checkbox" checked={told} onChange={(e) => setTold(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
+            I have told the room
+          </label>
+          <div className="flex gap-2">
+            <button type="button" className={primaryButton} disabled={!told} onClick={onMic}>Start microphone</button>
+            <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
+          </div>
         </div>
-      </div>
+      </Appear>
     );
   }
   return (
     <>
       <div className="min-w-0 flex-1">
-        <h2 className="font-semibold text-slate-900">Not live</h2>
-        <p className="text-sm text-slate-500">Go live to get captions and poll suggestions as you teach.</p>
+        <div className="flex items-center gap-2">
+          <Badge>Not live</Badge>
+        </div>
+        <p className="mt-1 text-sm text-slate-500">Go live for captions and poll suggestions as you teach.</p>
       </div>
-      <button type="button" className={primaryButton} onClick={onAskConsent}>Start live (microphone)</button>
-      <button type="button" className={secondaryButton} onClick={() => fileInput.current?.click()}>Demo: play a recording</button>
+      <button type="button" className={`${primaryButton} px-4 py-2`} onClick={onAskConsent}>
+        <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="7" y="2.5" width="6" height="10" rx="3" /><path d="M4.5 10a5.5 5.5 0 0 0 11 0M10 15.5V18" /></svg>
+        Start live
+      </button>
+      <button type="button" className={`${secondaryButton} px-4 py-2`} onClick={() => fileInput.current?.click()}>Demo: play a recording</button>
       <input ref={fileInput} type="file" accept="audio/*" className="sr-only" tabIndex={-1} aria-hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -437,36 +449,25 @@ function StartChoices({ consent, onAskConsent, onCancel, onMic, onRecording }: {
   );
 }
 
-function Countdown({ seconds, total }: { seconds: number; total: number }) {
-  const share = total > 0 ? Math.min(100, (seconds / total) * 100) : 0;
-  return (
-    <div className="flex items-center gap-2" aria-label={`${seconds} seconds left`}>
-      <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100" aria-hidden>
-        <div className="h-full bg-indigo-500 transition-[width] duration-500 ease-linear motion-reduce:transition-none" style={{ width: `${share}%` }} />
-      </div>
-      <span className="w-10 text-right text-sm tabular-nums text-slate-600">{seconds} s</span>
-    </div>
-  );
-}
-
 function Options({ question, result }: { question: CheckInQuestion | undefined; result?: PollResult }) {
   if (!question) return null;
   const answered = result?.answered ?? null;
   return (
-    <ul className="space-y-1.5">
+    <ul className="space-y-2">
       {question.item.options.map((o) => {
         const right = o.id === question.key.response;
         const n = result ? result.options[o.id] ?? 0 : null;
         const width = answered && n !== null && answered > 0 ? Math.round((n / answered) * 100) : 0;
         return (
-          <li key={o.id} className={`relative overflow-hidden rounded-lg border px-3 py-2 text-sm ${right ? "border-emerald-300" : "border-slate-200"}`}>
-            {width > 0 && <div className={`absolute inset-y-0 left-0 ${right ? "bg-emerald-50" : "bg-slate-100"}`} style={{ width: `${width}%` }} aria-hidden />}
+          <li key={o.id} className={`relative overflow-hidden rounded-xl border bg-white px-3 py-2.5 text-sm ${right ? "border-emerald-300" : "border-slate-200"}`}>
+            <div className={`absolute inset-y-0 left-0 ${right ? "bg-emerald-100/80" : "bg-slate-100"} transition-[width] duration-700 ease-out motion-reduce:transition-none`}
+              style={{ width: `${width}%` }} aria-hidden />
             <span className="relative flex items-baseline gap-2">
-              <span className="flex-1">
+              <span className="flex-1 text-slate-800">
                 {o.text}
                 {right && <span className="ml-2 text-xs font-semibold text-emerald-700">✓ right answer</span>}
               </span>
-              {result && <span className="tabular-nums text-slate-600">{shown(n)}</span>}
+              {result && <span className="font-medium tabular-nums text-slate-700">{shown(n)}{width > 0 && <span className="ml-1 text-xs font-normal text-slate-500">({width}%)</span>}</span>}
             </span>
           </li>
         );
@@ -480,15 +481,23 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
 }) {
   const left = secondsUntil(poll.closes_at, now);
   const total = Math.max(1, Math.round((Date.parse(poll.closes_at) - Date.parse(poll.sent_at)) / 1000));
+  const pct = result?.percent_correct ?? null;
   return (
-    <div className="space-y-3">
-      <p className="text-base font-medium text-slate-900">{poll.prompt}</p>
-      {left > 0 ? <Countdown seconds={left} total={total} /> : <p className="text-sm text-slate-500">Time is up. Collecting the last answers…</p>}
+    <div className="space-y-4">
+      <div className="flex items-start gap-4">
+        <CountdownRing seconds={left} total={total} />
+        <div className="min-w-0 flex-1">
+          <p className="text-lg font-semibold leading-snug text-slate-900">{poll.prompt}</p>
+          <p className="mt-1 text-sm text-slate-500">{left > 0 ? "Answers update every few seconds." : "Time is up. Collecting the last answers…"}</p>
+        </div>
+      </div>
       <Options question={question} result={result} />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-        <span>Answered: <strong className="tabular-nums">{result ? shown(result.answered) : "0"}</strong></span>
-        <span>Right: <strong className="tabular-nums">{result?.percent_correct != null ? `${Math.round(result.percent_correct)}%` : "shown once 5 have answered"}</strong></span>
-        <button type="button" className={`${secondaryButton} ml-auto`} onClick={onStop} disabled={stopping}>
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <StatTile label="Answered" value={result ? shown(result.answered) : "0"} />
+        <StatTile label="Right" value={pct != null ? `${Math.round(pct)}%` : "–"}
+          note={pct == null ? "shown once 5 have answered" : pct < 60 ? "worth going over" : "the class has it"}
+          tone={pct == null ? "neutral" : pct < 60 ? "amber" : "green"} />
+        <button type="button" className={`${secondaryButton} justify-center px-4 py-2`} onClick={onStop} disabled={stopping}>
           {stopping ? "Stopping…" : "Stop poll"}
         </button>
       </div>
@@ -498,49 +507,51 @@ function OpenPoll({ poll, question, result, now, stopping, onStop }: {
 }
 
 function SuggestionCard({ card, now, busy, onAsk, onReject }: {
-  card: Card; now: number; busy: boolean; onAsk: (editedText?: string) => void; onReject: () => void;
+  card: Suggestion; now: number; busy: boolean; onAsk: (editedText?: string) => void; onReject: () => void;
 }) {
   const { suggestion, question } = card;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(question?.item.prompt ?? "");
   const left = secondsUntil(suggestion.expires_at, now);
   const total = Math.max(1, Math.round((Date.parse(suggestion.expires_at) - Date.parse(suggestion.at)) / 1000));
-  const label = REASON[suggestion.reason];
+  const tone = suggestion.reason === "follow_up" ? "amber" : suggestion.reason === "moment" ? "indigo" : "neutral";
   return (
-    <div className="space-y-3" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium text-slate-900">On: {suggestion.topic}</span>
-        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${suggestion.reason === "follow_up" ? "bg-amber-100 text-amber-900" : suggestion.reason === "moment" ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-700"}`}>
-          {label}
-        </span>
+    <div className="space-y-4" aria-live="polite">
+      <div className="flex items-start gap-4">
+        <CountdownRing seconds={left} total={total} size={52} />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium text-slate-700">On {suggestion.topic}</span>
+            <Badge tone={tone}>{REASON[suggestion.reason]}</Badge>
+          </div>
+          {editing ? (
+            <label className="block text-sm">
+              <span className="sr-only">Question students will see</span>
+              <textarea className={`block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 ${focusRing}`} rows={2}
+                maxLength={300} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+              <span className="text-xs text-slate-500">The answer options stay the same.</span>
+            </label>
+          ) : (
+            <p className="text-lg font-semibold leading-snug text-slate-900">{question?.item.prompt ?? "Question"}</p>
+          )}
+        </div>
       </div>
-      {editing ? (
-        <label className="block text-sm">
-          Question students will see
-          <textarea className={`mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 ${focusRing}`} rows={2}
-            maxLength={300} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-          <span className="text-xs text-slate-500">The answer options stay the same.</span>
-        </label>
-      ) : (
-        <p className="text-base font-medium text-slate-900">{question?.item.prompt ?? "Question"}</p>
-      )}
       <Options question={question ?? undefined} />
-      <Countdown seconds={left} total={total} />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {editing ? (
           <>
-            <button type="button" className={primaryButton} disabled={busy || !text.trim()} onClick={() => onAsk(text.trim())}>Ask this version</button>
+            <button type="button" className={`${primaryButton} px-4 py-2`} disabled={busy || !text.trim()} onClick={() => onAsk(text.trim())}>Ask this version</button>
             <button type="button" className={secondaryButton} onClick={() => setEditing(false)}>Cancel edit</button>
           </>
         ) : (
           <>
-            <button type="button" className={primaryButton} disabled={busy} onClick={() => onAsk()}>Ask</button>
+            <button type="button" className={`${primaryButton} px-5 py-2`} disabled={busy} onClick={() => onAsk()}>Ask</button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={() => setEditing(true)}>Edit</button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={onReject}>Reject</button>
           </>
         )}
+        <span className="ml-auto text-xs text-slate-400">Disappears in {left} s if you do nothing</span>
       </div>
-      <p className="text-xs text-slate-400">Disappears after {total} seconds if you do nothing.</p>
     </div>
   );
 }
@@ -550,31 +561,31 @@ function AlertBanner({ alert, onDismiss }: { alert: PollAlert; onDismiss: () => 
   if (alert.reasons.includes("low_correct") && alert.percent_correct !== null) parts.push(`Only ${Math.round(alert.percent_correct)}% got it right.`);
   if (alert.reasons.includes("confused") && alert.percent_confused !== null) parts.push(`${Math.round(alert.percent_confused)}% pressed "Still confused".`);
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950">
-      <span aria-hidden className="text-xl leading-none">!</span>
+    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-500 font-bold text-white" aria-hidden>!</span>
       <div className="flex-1">
-        <p className="font-semibold">The class is struggling with this one</p>
-        <p className="text-sm">{parts.join(" ")} Worth going over it again.</p>
+        <p className="font-semibold text-amber-950">The class is struggling with this one</p>
+        <p className="text-sm text-amber-900">{parts.join(" ")} Worth going over it again.</p>
       </div>
-      <button type="button" className={`rounded-md px-2 text-sm underline ${focusRing}`} onClick={onDismiss}>Dismiss</button>
+      <button type="button" className={`rounded-md px-2 text-sm text-amber-900 underline ${focusRing}`} onClick={onDismiss}>Dismiss</button>
     </div>
   );
 }
 
 function AfterPoll({ poll, summary, result }: { poll: Poll; summary: TopicSummary; result: PollResult | undefined }) {
+  const pct = result?.percent_correct ?? null;
   return (
-    <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5" aria-live="polite">
-      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">After the poll</p>
+    <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-5 shadow-sm" aria-live="polite">
+      <Eyebrow tone="indigo">After the poll</Eyebrow>
       <p className="mt-1 text-sm text-slate-500">{poll.prompt}</p>
-      <p className="mt-2 text-lg font-medium leading-snug text-slate-900">{summary.text}</p>
+      <p className="mt-3 text-xl font-semibold leading-snug text-slate-900">{summary.text}</p>
+      {pct != null && <Bar value={pct} tone={pct < 60 ? "amber" : "green"} className="mt-4 h-2.5" />}
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-slate-600">
-        {result && <span>Answered: <strong className="tabular-nums">{shown(result.answered)}</strong></span>}
-        {result?.percent_correct != null && <span>Right: <strong className="tabular-nums">{Math.round(result.percent_correct)}%</strong></span>}
-        {result && <span>Asked "Why?": <strong className="tabular-nums">{shown(result.why)}</strong></span>}
-        {poll.status === "stopped" && <span>Stopped early</span>}
-        {summary.source === "template" && (
-          <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs text-slate-500 ring-1 ring-slate-200">Written from a template</span>
-        )}
+        {result && <span>Answered <strong className="tabular-nums text-slate-900">{shown(result.answered)}</strong></span>}
+        {pct != null && <span>Right <strong className={`tabular-nums ${pct < 60 ? "text-amber-700" : "text-emerald-700"}`}>{Math.round(pct)}%</strong></span>}
+        {result && <span>Asked "Why?" <strong className="tabular-nums text-slate-900">{shown(result.why)}</strong></span>}
+        {poll.status === "stopped" && <Badge>Stopped early</Badge>}
+        {summary.source === "template" && <span className="ml-auto"><Badge>Written from a template</Badge></span>}
       </div>
     </section>
   );
@@ -584,18 +595,21 @@ function Captions({ captions, partial, live }: { captions: string[]; partial: st
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [captions, partial]);
   return (
-    <Panel>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Live captions</h2>
-      <div ref={box} className="max-h-80 min-h-32 space-y-1.5 overflow-y-auto text-[0.95rem] leading-relaxed">
+    <Card>
+      <div className="mb-2 flex items-center gap-2">
+        <Eyebrow>Live captions</Eyebrow>
+        {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500 motion-reduce:animate-none" aria-hidden />}
+      </div>
+      <div ref={box} className="max-h-96 min-h-40 space-y-2 overflow-y-auto pr-1 text-[0.95rem] leading-relaxed">
         {captions.length === 0 && !partial && (
-          <p className="text-sm text-slate-400">{live ? "Waiting for speech…" : "Captions appear here once you go live."}</p>
+          <p className="py-6 text-center text-sm text-slate-400">{live ? "Waiting for speech…" : "Captions appear here once you go live."}</p>
         )}
         {captions.map((text, i) => <p key={i} className="text-slate-800">{text}</p>)}
         {partial && <p className="text-slate-400">{partial}</p>}
       </div>
-    </Panel>
+    </Card>
   );
 }

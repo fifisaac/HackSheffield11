@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 31, swept  # 20 + 7 live lecturer routes + 4 live student routes
+assert swept == 32, swept  # 20 + rename + 7 live lecturer routes + 4 live student routes
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -257,20 +257,26 @@ def log_of(lid): return [(e.stage, e.agent, e.message) for _, e in db.get_events
 check("/api/lectures", None, "post", 400, files={"file": ("x.pdf", b"not a pdf")}, data={"title": "T"})
 check("/api/lectures", None, "post", 400, files=PDF, data={"title": "   "})
 
-# The happy path stops at awaiting_approval, with every step logged.
+# The happy path ends at ready: facts that pass both checks are approved automatically, then the
+# check-in questions and the games are made, with every step logged.
 use()
 lid, NL = upload()
-assert stage(NL) == "awaiting_approval"
+assert stage(NL) == "ready"
 steps = log_of(lid)
-assert [(s, a) for s, a, _ in steps] == [
+assert [(s, a) for s, a, _ in steps[:8]] == [
     ("uploaded", "system"), ("uploaded", "parser"), ("extracting", "extractor"),
-    ("reviewing", "reviewer"), ("reviewing", "grounding"), ("awaiting_approval", "system"),
-    ("awaiting_approval", "question_prep")], steps
+    ("reviewing", "reviewer"), ("reviewing", "grounding"), ("reviewing", "system"),
+    ("reviewing", "question_prep"), ("reviewing", "question_prep")], steps
 assert steps[1][2].startswith("Read 2 slides") and steps[2][2].startswith("Found 3 candidate facts"), steps
 assert "1 of 3 quotes not found" in steps[4][2], steps
+assert steps[5][2] == "Approved 2 facts that passed both checks; left out 1", steps
+assert ("building", "system", "Building games from 2 approved facts") in steps, steps
+assert steps[-1][:2] == ("ready", "system") and steps[-1][2].endswith(" ready"), steps
+assert all(g["released"] is False for g in check(NL + "/games", list[m.Game]).json()), "built, not released"
 assert len(check(NL + "/slides", list[m.Slide]).json()) == 2
 nf = check(NL + "/facts", list[m.Fact]).json()
-assert all(f["approval"] == "pending" and not f["edited"] and f["lecture_id"] == lid for f in nf), "only the lecturer approves"
+assert all(not f["edited"] and f["lecture_id"] == lid for f in nf), nf
+assert {f["review"]["verdict"]: f["approval"] for f in nf} == {"pass": "approved", "reject": "pending"}, "only checked facts are approved"
 ids = [f["id"] for f in nf]
 assert len(set(ids)) == 3 and not {"f1", "f2"} & set(ids), ids
 assert db.get_fact("f1").lecture_id == "lec_demo", "a new lecture must not overwrite another lecture's facts"
@@ -280,7 +286,7 @@ assert lid not in [l["id"] for l in check("/api/student/lectures", list[m.Lectur
 # Lecturers can list every lecture, newest first, at any stage; students cannot.
 listed = check("/api/lectures", list[m.Lecture]).json()
 assert listed[0]["id"] == lid and listed[-1]["id"] == "lec_demo", [l["id"] for l in listed]
-assert {"awaiting_approval", "ready"} <= {l["stage"] for l in listed}, listed
+assert {l["stage"] for l in listed} == {"ready"}, listed
 check("/api/lectures", None, "get", 403, c=stu)
 print("pipeline ok")
 
@@ -301,10 +307,18 @@ assert mine["id"] not in [l["id"] for l in check("/api/lectures", list[m.Lecture
 check(f"/api/lectures/{mine['id']}", None, "get", 404)  # the first lecturer cannot open it
 assert db.lecture_owner(mine["id"]) == "u_lec2" and db.lecture_owner("lec_demo") == "u_lec"
 assert "lec_demo" in [l["id"] for l in check("/api/student/lectures", list[m.Lecture], c=stu).json()], "students unaffected"
+# Renaming: only the owner; blank or too long is refused; spaces are tidied.
+assert check(NL, m.Lecture, "patch", json={"title": "  Renamed   lecture "}).json()["title"] == "Renamed lecture"
+check(NL, None, "patch", 422, json={"title": "   "})
+check(NL, None, "patch", 422, json={"title": "x" * 201})
+check(NL, None, "patch", 404, c=lec2, json={"title": "Mine now"})
+assert check(NL, m.Lecture).json()["title"] == "Renamed lecture"
 print("lecture owners ok")
 
-# The approval gate.
-check(NL + "/build", None, "post", 409)  # nothing approved yet
+# The approval gate: hidden (rejected) facts never reach games.
+for i in ids:
+    check(f"/api/facts/{i}", m.Fact, "patch", json={"approval": "rejected"})
+check(NL + "/build", None, "post", 409)  # nothing approved
 check(f"/api/facts/{ids[0]}", m.Fact, "patch", json={"approval": "approved"})
 assert check(NL + "/build", list[m.Game], "post").json() == []  # 1 claim is not enough for any game
 built_log = log_of(lid)
@@ -323,7 +337,7 @@ async def sneaky(lecture_id, facts):  # a builder that uses a fact the lecturer 
                    key={"i1": m.Answer(response="true", fact_id=ids[1])})]
 builders.build_games = sneaky
 check(NL + "/build", None, "post", 502)
-assert stage(NL) == "awaiting_approval" and db.get_game("g_bad") is None
+assert stage(NL) == "ready" and db.get_game("g_bad") is None, "a failed rebuild goes back to where it was"
 builders.build_games = real_build
 print("approval gate ok")
 
@@ -377,7 +391,7 @@ print("restart recovery ok")
 os.environ["SAMPLE_AGENTS"] = "true"
 pipeline.get_agents = real_get_agents
 demo, DL = upload("Sample agents")
-assert stage(DL) == "awaiting_approval", log_of(demo)
+assert stage(DL) == "ready", log_of(demo)
 assert log_of(demo)[1][2].startswith("Using sample agents"), log_of(demo)
 assert len(check(DL + "/facts", list[m.Fact]).json()) == sum(1 for f in FACTS.values() if f["source"]["kind"] == "slide")
 print("sample agents ok")
@@ -695,8 +709,8 @@ from app import live
 os.environ["SAMPLE_AGENTS"] = "true"
 pipeline.get_agents = real_get_agents
 lv, LV = upload("Live check-ins")
-assert stage(LV) == "awaiting_approval", log_of(lv)
-assert log_of(lv)[-1][1] == "question_prep" and log_of(lv)[-1][2].startswith("Prepared "), log_of(lv)[-1]
+assert stage(LV) == "ready", log_of(lv)
+assert any(a == "question_prep" and msg.startswith("Prepared ") for _, a, msg in log_of(lv)), log_of(lv)
 bank = check(LV + "/questions", list[m.CheckInQuestion]).json()
 assert bank and all(q["check"]["verdict"] == "borderline" and not q["check"]["ai_reviewed"] for q in bank), bank[:1]
 check(LV + "/questions", None, "get", 404, c=lec2)  # another lecturer's lecture
@@ -822,7 +836,7 @@ from app.routes import live_socket
 os.environ["SAMPLE_AGENTS"] = "true"
 pipeline.get_agents = real_get_agents
 ls, LS = upload("Live socket")
-assert stage(LS) == "awaiting_approval" and db.get_questions(ls), log_of(ls)
+assert stage(LS) == "ready" and db.get_questions(ls), log_of(ls)
 CLOCK = [1000.0]
 live._sessions[ls] = live.Session(ls, clock=lambda: CLOCK[0])
 CLOCK[0] += 400  # past timing's quiet first 3 minutes
