@@ -28,6 +28,14 @@ npm --prefix frontend run dev
 
 Open http://localhost:5173. The frontend forwards `/api` to the backend on port 8000.
 
+If PowerShell says running scripts is disabled, use `npm.cmd` instead of `npm`.
+
+To click through the screens without a backend, start the frontend in sample mode instead. The screens then use `contracts/samples/`, any password works, and nothing is saved:
+
+```powershell
+$env:VITE_USE_SAMPLES = "true"; npm --prefix frontend run dev
+```
+
 ## Demo logins
 
 | Username | Password | Role |
