@@ -1,3 +1,4 @@
+import PaperCrossword from "./PaperCrossword";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
@@ -92,6 +93,7 @@ export default function ReleasePage() {
               </button>
             </div>
             {previewing === game.game_id && <Preview game={game} sources={sources} />}
+            {previewing === game.game_id && game.type === "crossword" && <PaperCrossword game={game} />}
           </li>
         ))}
       </ul>
