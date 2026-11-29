@@ -148,7 +148,10 @@ def get_games(lecture_id: str, user: m.User = Depends(lecturer_user)) -> list[m.
 
 @router.get("/lectures/{lecture_id}/dashboard", response_model=m.Dashboard)
 def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashboard:
-    """Class totals only. Fact results count first tries only."""
+    """Class totals only. Fact results count first tries only, in games and in live polls.
+    students_total is the people in this lecture: guests who joined it by QR code, plus anyone who
+    took part (opened a game, answered a game or a poll). Demo accounts that never took part do
+    not count."""
     _lecture_or_404(lecture_id, user)
     active: set[str] = set()
     games: list[m.GameEngagement] = []
@@ -171,11 +174,17 @@ def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashb
         )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
     for poll in db.get_polls(lecture_id):  # answering a live poll counts as taking part
-        active |= {a.user_id for a in db.get_attempts(poll.id)}
-    students = db.student_ids(lecture_id)  # demo accounts still in the file, plus this lecture's guests
+        for a in db.get_attempts(poll.id):
+            active.add(a.user_id)
+            if a.try_number == 1:  # a poll answer is a first try at its fact, like a game's
+                r = results.setdefault(a.fact_id, m.FactResult(fact_id=a.fact_id, attempts=0, correct=0))
+                r.attempts += 1
+                r.correct += a.correct
+    known = db.student_ids(lecture_id)  # accounts still in the file, plus this lecture's guests
+    people = (db.guest_ids(lecture_id) | active) & known
     return m.Dashboard(
-        students_total=len(students),
-        students_active=len(active & students),
+        students_total=len(people),
+        students_active=len(active & known),
         games=games,
         facts=list(results.values()),
     )

@@ -69,26 +69,27 @@ export default function ClassResults({ lectureId }: { lectureId: string }) {
       </header>
 
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label="Students taking part" value={`${dashboard.students_active} of ${dashboard.students_total}`}
-          note={`${percent(dashboard.students_active, dashboard.students_total)}% of the class`} />
+        <Stat label="Students taking part" value={`${dashboard.students_active} of ${dashboard.students_total} joined`}
+          note="people in this lecture (joined by QR code, or took part)" />
         <Stat label="Right first time" value={firstTries ? `${percent(firstRight, firstTries)}%` : "No answers yet"}
-          note={firstTries ? `${firstRight} of ${firstTries} first tries` : "Release a game to start"} />
+          note={firstTries ? `${firstRight} of ${firstTries} first answers, in live polls and games` : "Answers from live polls and games appear here"} />
         <Stat label="Worth going over again" value={String(struggling)}
           note={`ideas under ${STRUGGLING * 100}% right first time`} />
       </dl>
 
-      <PollHistory lectureId={lectureId} weakTopics title="Live polls in this lecture" />
-
       <section className="space-y-2" aria-labelledby="ideas">
-        <h2 id="ideas" className="text-lg font-semibold">Ideas the class finds hardest</h2>
+        <h2 id="ideas" className="text-lg font-semibold">Worth going over (live polls and games)</h2>
+        <p className="text-sm text-gray-600">Each idea, hardest first, from students' first answers in live polls and games.</p>
         {ranked.length === 0 ? (
-          <p>No answers yet. Once students play a released game, each idea appears here, hardest first.</p>
+          <p>No answers yet. Each idea appears here once students answer a live poll or play a game.</p>
         ) : (
           <ol className="space-y-2">
             {ranked.map((r) => <IdeaRow key={r.fact_id} result={r} fact={factById.get(r.fact_id)} />)}
           </ol>
         )}
       </section>
+
+      <PollHistory lectureId={lectureId} title="Live polls in this lecture" />
 
       <section className="space-y-2" aria-labelledby="games">
         <h2 id="games" className="text-lg font-semibold">Games</h2>

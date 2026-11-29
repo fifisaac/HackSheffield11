@@ -220,7 +220,7 @@ print("attempts stored ok")
 
 # Dashboard: first tries only, and "completed" means every item finished.
 dash = check(L + "/dashboard", m.Dashboard).json(); print("dashboard:", dash)
-assert dash["students_total"] == 5 and dash["students_active"] == 3, dash  # u_s1, student3, student4
+assert dash["students_total"] == 3 and dash["students_active"] == 3, dash  # u_s1, student3, student4; demo accounts that never took part do not count
 res = {f["fact_id"]: f for f in dash["facts"]}
 assert res[xkey["fact_id"]] == {"fact_id": xkey["fact_id"], "attempts": 2, "correct": 0}, res  # student3 and 4 both missed first
 assert res[zkey["fact_id"]] == {"fact_id": zkey["fact_id"], "attempts": 1, "correct": 0}, res  # right on the 2nd try does not count
@@ -902,10 +902,14 @@ assert len(rc) == 1 and rc[0]["correct"] == out["correct"] and rc[0]["right_answ
 assert gp["id"] not in {x["poll_id"] for x in check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=stu).json()}
 check(f"/api/student/lectures/{lv}/recap", None, "get", 403, c=lec)
 demo_students = {u["id"] for u in json.loads((REPO / "backend/app/demo_accounts.json").read_text())["accounts"] if u["role"] == "student"}
-assert check(LV + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students) + 1, "guests count in their lecture"
-assert check(L + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students), "but not in other lectures"
 dash = check(LV + "/dashboard", m.Dashboard).json()
 assert dash["students_active"] == dash["students_total"] == len(demo_students) + 1, ("poll answerers take part, guests too", dash)
+assert sum(f["attempts"] for f in dash["facts"]) >= 1, "first tries include live poll answers"
+g2 = client(); ok(g2.post(f"/api/join/{js['code']}"))  # joined, has not answered yet
+dash = check(LV + "/dashboard", m.Dashboard).json()
+assert dash["students_total"] == len(demo_students) + 2 and dash["students_active"] == len(demo_students) + 1, dash
+other = check(L + "/dashboard", m.Dashboard).json()
+assert other["students_total"] >= other["students_active"] and other["students_total"] < len(demo_students) + 2, ("guests only count in their lecture", other)
 # Stop new joins: new guests refused, the same guest may rescan.
 assert not check(LV + "/stop_joins", m.JoinSession, "post").json()["joins_open"]
 ok(client().post(f"/api/join/{js['code']}"), 403)
