@@ -213,7 +213,8 @@ export type LiveOut =
   | { type: "poll_opened"; poll: Poll }
   | { type: "poll_results"; result: PollResult }
   | { type: "alert"; alert: PollAlert }
-  | { type: "summary"; summary: TopicSummary };
+  | { type: "summary"; summary: TopicSummary }
+  | { type: "slide"; number: number; auto: true }; // the slide followed the talk (agents/slide_follow.py)
 
 // ---------- Joining by QR code ----------
 

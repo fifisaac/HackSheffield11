@@ -93,7 +93,7 @@ Short polls during the lecture. Nothing is generated when a poll is sent.
 - **Instant alert** (`PollAlert`), plain code: once at least 5 have answered, under 60% correct or at least 20% pressed Still confused.
 - **Topic summary** (`TopicSummary`): when a poll closes and at least 5 answered, 1 to 2 sentences that only restate the numbers, within a few seconds. Written by AI, or by a template if the AI fails, is slow, or says more than the numbers; `source` says which.
 
-Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes, `{"type":"mode","mode":...}` and `{"type":"pace","pace":"normal"|"demo"}` (demo: first poll after 20 s, then at most one a minute, for rehearsals). The server sends `LiveOut` messages (see `types.ts`).
+Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes, `{"type":"mode","mode":...}` and `{"type":"pace","pace":"normal"|"demo"}` (demo: first poll after 20 s, then at most one a minute, for rehearsals). The server sends `LiveOut` messages (see `types.ts`). The slide follows the talk by itself: when the sentences move on to another slide, the server sends `{"type":"slide","number":N,"auto":true}`. The lecturer's own `slide` message wins for 30 s.
 
 | Method and path | Role | Send | Get back |
 |---|---|---|---|

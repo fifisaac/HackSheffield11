@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { startMicrophone, startRecording, type AudioSource } from "./audio";
 import JoinCard from "./JoinCard";
-import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, secondaryButton, Spinner, StatTile } from "./ui";
+import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, quietButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
   askNow,
   askSuggestion,
@@ -76,6 +76,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const [recordingEnded, setRecordingEnded] = useState(false);
   const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
   const [session, setSession] = useState<JoinSession | null | undefined>(undefined);
+  const [slideMoves, setSlideMoves] = useState(0); // automatic moves, to replay the highlight
   const [confirmEnd, setConfirmEnd] = useState(false);
   const conn = useRef<LiveConnection | null>(null);
   const audio = useRef<AudioSource | null>(null);
@@ -172,7 +173,12 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
           );
         }
       },
-      onMessage: (message) => dispatch({ kind: "socket", message }),
+      onMessage: (message) => {
+        if (message.type === "slide") {
+          setSlide(message.number); // the slide followed the talk
+          setSlideMoves((n) => n + 1);
+        } else dispatch({ kind: "socket", message });
+      },
       onClose: (code) => {
         if (conn.current !== c) return; // an old connection, already replaced or ended
         stopAudio();
@@ -282,7 +288,8 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const alert = alertPoll ? live.alerts[alertPoll.id] : undefined;
   const summaryPoll = [...live.polls].reverse().find((p) => live.summaries[p.id]);
   const isLive = status.kind === "live";
-  const currentSlide = slides.find((s) => s.number === slide);
+  // Only the slide's first line (its title), so the card stays small.
+  const slideTitle = slides.find((s) => s.number === slide)?.text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
   return (
     <div className="space-y-4 text-slate-700">
@@ -407,21 +414,20 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
         <div className="space-y-4">
           <JoinCard lectureId={lectureId} session={session} onSession={setSession} />
           <Card>
-            <div className="flex items-center gap-2">
-              <button type="button" className={secondaryButton} onClick={() => changeSlide(slide - 1)} disabled={slide <= 1} aria-label="Previous slide">
-                ‹ Prev
-              </button>
-              <p className="flex-1 text-center font-semibold text-slate-900" aria-live="polite">
+            <Eyebrow>{isLive ? "Following your talk" : "Slide"}</Eyebrow>
+            <Appear kind="fade" motionKey={String(slideMoves)}>
+              <p className="mt-1 font-semibold text-slate-900" aria-live="polite">
                 Slide {slide}{slides.length ? <span className="font-normal text-slate-500"> of {slides.length}</span> : ""}
               </p>
-              <button type="button" className={secondaryButton} onClick={() => changeSlide(slide + 1)}
-                disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">
-                Next ›
-              </button>
-            </div>
+              {slideTitle && <p className="truncate text-sm text-slate-500" title={slideTitle}>{slideTitle}</p>}
+            </Appear>
             {slides.length > 0 && <Bar value={(slide / slides.length) * 100} className="mt-3 h-1" />}
-            {currentSlide && <p className="mt-3 line-clamp-2 text-sm text-slate-500">{currentSlide.text}</p>}
-            <p className="mt-2 text-xs text-slate-400">Move the slide here when you move it in class, so polls match what you are teaching.</p>
+            <div className="mt-2 flex items-center gap-1 text-xs text-slate-400">
+              <span className="flex-1">{isLive ? "Moves by itself as you talk. Wrong slide?" : "Moves by itself once you go live."}</span>
+              <button type="button" className={`${quietButton} rounded-md px-2 py-1 text-xs`} onClick={() => changeSlide(slide - 1)} disabled={slide <= 1} aria-label="Previous slide">‹ Prev</button>
+              <button type="button" className={`${quietButton} rounded-md px-2 py-1 text-xs`} onClick={() => changeSlide(slide + 1)}
+                disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">Next ›</button>
+            </div>
           </Card>
           <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive} />
         </div>
