@@ -163,8 +163,8 @@ def check() -> None:
     line((ROOT / "frontend" / "node_modules" / "qrcode").exists(), "frontend packages",
          "npm.cmd --prefix frontend install")
     line(db.db_path().exists(), "database", "start the backend once")
-    line(listening(8000), "backend on port 8000", "run start.ps1")
-    line(listening(5173), "frontend on port 5173", "run start.ps1")
+    line(listening(8000), "backend on port 8000", "start it (README: Run)")
+    line(listening(5173), "frontend on port 5173", "start it (README: Run)")
     print("Keys are only checked for being present. To test them: backend/tests/check_keys.py")
 
 
