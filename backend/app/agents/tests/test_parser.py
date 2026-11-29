@@ -42,4 +42,7 @@ got = parse_slides(make_pdf(footed))
 assert [s.text for s in got] == [s["text"] for s in sample], [s.text for s in got]
 assert parse_slides(make_pdf(footed[:3]))[0].text.endswith("TB-FL-DD 1"), "under 4 pages: left alone"
 print("OK  repeated footer removed; short decks left alone")
+from app.agents.parser import _keep_layout
+assert _keep_layout("    f x =\n\n        x + 1\n    g = f") == "f x =\n    x + 1\ng = f"
+print("OK  code slides keep their indentation")
 print("ALL PASSED")

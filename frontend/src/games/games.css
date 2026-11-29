@@ -178,7 +178,7 @@
     padding-left: 8px;
     font-family: var(--serif);
     font-style: italic;
-    white-space: pre-line;
+    white-space: pre-wrap; /* keeps the indentation of quoted code */
     overflow-wrap: anywhere;
   }
 
