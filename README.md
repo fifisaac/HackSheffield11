@@ -1,4 +1,4 @@
-# HackSheffield11
+# Lecture Games (HackSheffield11)
 
 The app turns a lecturer's slides into checked facts, live check-in questions and short revision games, and runs alongside a live lecture.
 
