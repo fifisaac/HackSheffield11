@@ -478,6 +478,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
               <button type="button" className={`${quietButton} rounded-md px-2 py-1 text-xs`} onClick={() => changeSlide(slide + 1)}
                 disabled={slides.length > 0 && slide >= slides.length} aria-label="Next slide">Next ›</button>
             </div>
+            <GoToSlide max={slides.length || undefined} onGo={changeSlide} live={isLive} />
           </Card>
           <Captions captions={live.captions.map((c) => c.text)} partial={live.partial} live={isLive}
             first={live.captionTotal - live.captions.length} marks={live.slideMarks} titleOf={titleOf} />
@@ -488,6 +489,28 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
 }
 
 // ---------- Pieces ----------
+
+/** Jump straight to a slide, for starting part-way through a lecture (or fixing a wrong guess). */
+function GoToSlide({ max, onGo, live }: { max?: number; onGo: (n: number) => void; live: boolean }) {
+  const [text, setText] = useState("");
+  return (
+    <form className="mt-2 flex items-center gap-2 text-xs text-slate-500"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = Number(text);
+        if (Number.isInteger(n) && n >= 1 && (!max || n <= max)) {
+          onGo(n);
+          setText("");
+        }
+      }}>
+      <label htmlFor="go-to-slide">{live ? "Go to slide" : "Start at slide"}</label>
+      <input id="go-to-slide" type="number" inputMode="numeric" min={1} max={max} value={text}
+        onChange={(e) => setText(e.target.value)} placeholder="e.g. 17"
+        className={`w-20 rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-900 ${focusRing}`} />
+      <button type="submit" className={`${quietButton} rounded-md px-2 py-1 text-xs`} disabled={!text}>Go</button>
+    </form>
+  );
+}
 
 const SOUND = 0.04; // louder than this counts as sound reaching the app
 const MOVED_SHOWN_MS = 5000; // how long "Moved by itself" shows

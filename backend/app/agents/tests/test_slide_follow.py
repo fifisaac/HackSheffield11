@@ -94,4 +94,12 @@ summ = LiveCoverage("l", facts, with_summary, use_llm=False)
 g = summ.words.slide_guess("l", seg(40, "First the client sends a SYN, then the server replies with a SYN-ACK."), near=1)
 assert g.slide == 2, g
 print("OK  a summary slide never pulls the lecture forward")
+
+# 11. The speech service writes American spelling; slides are often British
+from app.agents.coverage import words
+for us, uk in [("regularization", "regularisation"), ("modeling", "modelling"), ("labeled", "labelled"),
+               ("centered", "centred"), ("optimizing", "optimising"), ("analyze", "analyse")]:
+    assert words(us) == words(uk), (us, uk)
+assert words("size") != words("sise") and words("prize") == ["priz"], "short words are left alone"
+print("OK  American and British spellings match")
 print("ALL PASSED")

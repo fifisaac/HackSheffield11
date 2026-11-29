@@ -46,8 +46,26 @@ projector wifi recording recorded
 _ADMIN_PHRASES = ("office hours", "see you next", "next week", "before we start", "take a break", "hand in")
 
 
+_US_UK = {"center": "centre", "centers": "centres", "centered": "centred", "centering": "centring",
+          "color": "colour", "colors": "colours", "behavior": "behaviour", "behaviors": "behaviours",
+          "neighbor": "neighbour", "neighbors": "neighbours", "favor": "favour", "gray": "grey",
+          "analog": "analogue", "catalog": "catalogue", "program": "programme"}
+_IZE = re.compile(r"(?<=[a-z]{3})(iz|yz)(?=(e|es|ed|ing|ation|ations|er|ers|able)$)")
+
+
+def _british(w: str) -> str:
+    """One spelling for both: the live speech service writes American ("regularization",
+    "modeling", "center"), lecture slides are often British ("regularisation", "modelling",
+    "centre"). Without this a replayed lecture missed its clearest sentence about regularisation."""
+    w = _US_UK.get(w, w)
+    return _IZE.sub(lambda m: "is" if m.group(1) == "iz" else "ys", w)
+
+
 def _stem(w: str) -> str:
     """Light stemming so "exchanged", "exchanges" and "exchange" all match."""
+    w = _british(w)
+    if len(w) > 6 and re.search(r"ll(ing|ed|er|ers)$", w):
+        w = re.sub(r"ll(ing|ed|er|ers)$", r"l\1", w)  # modelling ~ modeling, labelled ~ labeled
     if len(w) > 4 and w.endswith("ies"):
         return w[:-3] + "y"
     if w.endswith("ss"):
