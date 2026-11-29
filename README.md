@@ -61,9 +61,11 @@ cd frontend && npm run dev -- --host
 | Username | Role |
 |---|---|
 | `lecturer`, `lecturer2` | lecturer (each sees only their own lectures) |
-| `student`, `student2` … `student5` | student |
+| `student`, `student2` … `student5` | student, **for testing only** |
 
-The password is the value of `DEMO_PASSWORD` in your `.env`. The accounts are listed in `backend/app/demo_accounts.json`; the database follows that file at every start. Students in a live lecture do not need an account: they join by QR code.
+The password is the value of `DEMO_PASSWORD` in your `.env`. The accounts are listed in `backend/app/demo_accounts.json`; the database follows that file at every start.
+
+The student accounts exist only for testing, for example a script that answers live polls as several students so the totals fill in during a rehearsal. **Real students never need an account:** they scan the lecture's QR code and join as anonymous guests, with no name, email or password (see the next section).
 
 ## Students join by QR code
 
