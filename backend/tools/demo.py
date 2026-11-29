@@ -83,9 +83,10 @@ def reset() -> None:
 
 def clear_live(lecture_id: str) -> None:
     """Removes one lecture's rehearsal leftovers so a live demo starts clean: polls and the answers,
-    presses, alerts, summaries and decisions about them, live captions, points said aloud (and their
-    questions), join sessions and the guests who joined. Slides, facts, questions and games stay;
-    stopped questions become usable again. Takes a backup first."""
+    presses, alerts, summaries and decisions about them, answers to its games (and who opened
+    them), live captions, points said aloud (and their questions), join sessions and the guests who
+    joined. The Results tab starts from zero. Slides, facts, questions and games (and whether they
+    are released) stay; stopped questions become usable again. Takes a backup first."""
     if listening(8000):
         sys.exit("Stop the backend first (Ctrl+C in its terminal): it keeps live state in memory.")
     if db.get_lecture(lecture_id) is None:
@@ -94,10 +95,14 @@ def clear_live(lecture_id: str) -> None:
     with db.connect() as conn:
         polls = [r[0] for r in conn.execute("SELECT id FROM polls WHERE lecture_id = ?", (lecture_id,))]
         guests = [r[0] for r in conn.execute("SELECT user_id FROM guests WHERE lecture_id = ?", (lecture_id,))]
+        games = [r[0] for r in conn.execute("SELECT id FROM games WHERE lecture_id = ?", (lecture_id,))]
+        game_marks = ",".join("?" * len(games)) or "''"
         marks = ",".join("?" * len(polls)) or "''"
         gmarks = ",".join("?" * len(guests)) or "''"
         done = {
             "answers to polls": conn.execute(f"DELETE FROM attempts WHERE game_id IN ({marks})", polls).rowcount,
+            "answers to games": conn.execute(f"DELETE FROM attempts WHERE game_id IN ({game_marks})", games).rowcount,
+            "games opened": conn.execute(f"DELETE FROM opens WHERE game_id IN ({game_marks})", games).rowcount,
             "Why / Still confused presses": conn.execute(f"DELETE FROM poll_presses WHERE poll_id IN ({marks})", polls).rowcount,
             "alerts": conn.execute("DELETE FROM poll_alerts WHERE lecture_id = ?", (lecture_id,)).rowcount,
             "topic summaries": conn.execute("DELETE FROM topic_summaries WHERE lecture_id = ?", (lecture_id,)).rowcount,
