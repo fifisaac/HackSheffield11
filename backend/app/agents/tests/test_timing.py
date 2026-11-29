@@ -182,6 +182,58 @@ G.at(197).t.on_coverage(Coverage(lecture_id="lec", segment_id="t2", slide=None, 
 assert G.t.last_on_topic is False and G.tick(202) == []
 print("OK  late LLM coverage adds missed facts; its off-topic verdict blocks polls")
 
+# 13. Demo pace: 20 s warm-up and 60 s between polls; a weak result's follow-up is a different question
+D = Lecture()
+D.t.set_pace("demo")
+assert D.t.pace_name == "demo" and D.cover_slide1(5) == [] and D.tick(19) == []   # still in the 20 s warm-up
+auto = one(D.tick(23), AutoPoll)
+D.t.opened(auto.question.id)
+D.at(40).t.closed(auto.question.id, answered=10, correct=3, confused=0)           # weak
+assert D.tick(70) == []                                                          # 47 s since the poll
+fu = one(D.tick(84), PollSuggestion)
+assert fu.reason == "follow_up" and fu.question_id != auto.question.id and fu.question_id not in D.t.asked
+fq = D.t.questions[fu.question_id]
+assert fq.fact_id == auto.question.fact_id or fq.slide == auto.question.slide
+D.t.set_pace("silly")
+assert D.t.pace_name == "demo"
+print("OK  demo pace: 20 s warm-up, 60 s gap; follow-up is a different question on the same fact or slide")
+
+# 14. A rejected question is not offered again for 10 minutes, even when it is the only one left
+only = [q for q in bank if q.slide == 1][:1]
+R = Lecture(questions=only, mode="suggestions_only")
+R.slide(190, 1)
+outs = [x for i, text in enumerate(SLIDE1) for x in R.say(192 + 3 * i, text)] + R.tick(208)
+s = one(outs, PollSuggestion)
+R.at(R.now).t.reject(s.id)
+assert R.say(340, "To summarise, a port is the number that picks the application.") == []   # reject gap over, cooldown not
+assert R.tick(344) == []
+again = one(R.say(820, "To sum up, the port tells the host which application gets the data."), PollSuggestion)
+assert again.question_id == s.question_id
+print("OK  rejected question stays away for the cooldown, then may come back last")
+
+# 15. Ask now prefers facts nobody has been asked about yet
+A = Lecture()
+slide_facts = {q.fact_id for q in bank if q.source == "slide"}
+seen = []
+for i in range(len(slide_facts)):
+    got, _d = A.at(10 + i).t.ask_now()
+    A.t.closed(got.id, 0, 0, 0)
+    seen.append(got.fact_id)
+assert len(set(seen)) == len(slide_facts), seen
+print(f"OK  Ask now covers all {len(slide_facts)} facts before repeating one")
+
+# 16. restore(): questions polled before a restart are never used again
+T = Lecture()
+T.t.restore([bank[0].id, "no-such-question"])
+assert bank[0].id in T.t.asked and bank[0].fact_id in T.t.asked_facts
+for _ in range(len(bank)):
+    got, _d = T.at(T.now + 1).t.ask_now()
+    if got is None:
+        break
+    assert got.id != bank[0].id
+    T.t.closed(got.id, 0, 0, 0)
+print("OK  restore: questions asked before a restart are not asked again")
+
 for s in list(L.t.suggested.values()) + list(S.t.suggested.values()):
     PollSuggestion.model_validate(s.model_dump())
 print("ALL PASSED")

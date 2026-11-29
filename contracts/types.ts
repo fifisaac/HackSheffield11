@@ -198,7 +198,11 @@ export type TopicSummary = {
 };
 
 // Messages on WS /api/lectures/{id}/live (binary frames from the browser are 16 kHz mono 16-bit PCM)
-export type LiveIn = { type: "slide"; number: number } | { type: "mode"; mode: PollMode };
+// pace: "demo" shortens the waits between polls for rehearsals (agents/timing.py PACES)
+export type LiveIn =
+  | { type: "slide"; number: number }
+  | { type: "mode"; mode: PollMode }
+  | { type: "pace"; pace: "normal" | "demo" };
 export type LiveOut =
   | { type: "partial"; text: string }
   | { type: "segment"; segment: TranscriptSegment }

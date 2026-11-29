@@ -194,13 +194,16 @@ function YourLectures({ onWatch }: { onWatch: (lecture: Lecture) => void }) {
                 {STAGE_LABEL[l.stage]}
               </p>
             </div>
+            {["awaiting_approval", "building", "ready"].includes(l.stage) && (
+              <Link className="rounded bg-indigo-600 px-3 py-1 text-sm text-white" to={`/lecturer/lectures/${l.id}/dashboard?tab=live`}>Go live</Link>
+            )}
             {l.stage === "awaiting_approval" && (
               <Link className="rounded bg-gray-900 px-3 py-1 text-sm text-white" to={`/lecturer/lectures/${l.id}/approve`}>Review the facts</Link>
             )}
             {(l.stage === "ready" || l.stage === "building") && (
               <>
                 <Link className={link} to={`/lecturer/lectures/${l.id}/release`}>Games</Link>
-                <Link className={link} to={`/lecturer/lectures/${l.id}/dashboard`}>Class results</Link>
+                <Link className={link} to={`/lecturer/lectures/${l.id}/dashboard?tab=results`}>Class results</Link>
                 <Link className={link} to={`/lecturer/lectures/${l.id}/approve`}>Facts</Link>
               </>
             )}

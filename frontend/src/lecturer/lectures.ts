@@ -24,6 +24,11 @@ export async function listLectures(): Promise<Lecture[]> {
   return api<Lecture[]>("/lectures");
 }
 
+export async function getLecture(lectureId: string): Promise<Lecture> {
+  if (USE_SAMPLES) return { id: lectureId, title: sample.title, stage: "ready" };
+  return api<Lecture>(`/lectures/${encodeURIComponent(lectureId)}`);
+}
+
 export async function uploadLecture(file: File, title: string): Promise<Lecture> {
   if (USE_SAMPLES) return { id: sample.id, title, stage: "uploaded" };
   const body = new FormData();
