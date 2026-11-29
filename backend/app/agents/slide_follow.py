@@ -2,9 +2,11 @@
 do not have to move it by hand. Plain code, no model, instant.
 
 Each finished sentence gets an unbiased guess of its slide from the word matcher
-(coverage.Matcher.match with no current slide: the slide whose facts it covers, else the slide it
-shares the most distinctive words with). The usual match leans to the slide on screen whenever a
-sentence shares any word with it, which is right for coverage but would hold the slide back.
+(coverage.Matcher.slide_guess: the slide whose facts it covers, else the one slide it shares at
+least two distinctive words with; none when the evidence is not clear). The usual match leans to
+the slide on screen whenever a sentence shares any word with it, which is right for coverage but
+would hold the slide back. Everyday words never vote: a replay of a real lecture showed "need",
+"find", "times" and "function" moving the slide during unrelated talk.
 
 The last few on-topic guesses vote. Each scores 1, or 2 if the sentence covers one of that slide's
 facts (clear evidence). The lecture moves to another slide once it has enough votes and more than
@@ -18,7 +20,7 @@ How Person B uses it, one per live lecture screen:
 
     follow = SlideFollower()
     follow.manual(number, now)                 # the lecturer pressed Prev / Next (or the first slide)
-    guess = live_coverage.words.match(lecture_id, segment, None)   # unbiased
+    guess = live_coverage.words.slide_guess(lecture_id, segment)   # unbiased, clear evidence only
     new = follow.on_coverage(guess, now)       # a slide number when it moved, else None
 """
 

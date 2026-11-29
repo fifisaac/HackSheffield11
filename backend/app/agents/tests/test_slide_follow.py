@@ -51,7 +51,7 @@ facts = TypeAdapter(list[Fact]).validate_python(json.load(open("contracts/sample
 slides = TypeAdapter(list[Slide]).validate_python(json.load(open("contracts/samples/slides.json")))
 live = LiveCoverage("l", facts, slides, use_llm=False)
 seg = lambda i, t: TranscriptSegment(id=f"t{i}", start=i, end=i + 1, text=t)
-guess = lambda i, t: live.words.match("l", seg(i, t), None)
+guess = lambda i, t: live.words.slide_guess("l", seg(i, t))
 
 F = SlideFollower(); F.manual(1, 0)
 said = ["A port is just a number that identifies which application on the host gets the data.",
@@ -68,4 +68,11 @@ F = SlideFollower(); F.manual(1, 0)
 moved = [F.on_coverage(guess(20 + i, t), 20 + i) for i, t in enumerate(skip)]
 assert 4 in moved, moved
 print(f"OK  skipping ahead: the talk about UDP moves slide 1 -> 4 ({moved})")
+# 8. Everyday words never point at a slide (a replay of a real lecture moved the slide on "need",
+#    "find", "times", "first", "change" during unrelated talk); clear terms still do
+for t in ["So we just need to find the first change, and then times it by the value.",
+          "OK so that is the whole point, just remember the order of the steps."]:
+    assert live.words.slide_guess("l", seg(30, t)).slide is None, t
+assert live.words.slide_guess("l", seg(31, "So the acknowledgement confirms the segment arrived.")).slide is not None
+print("OK  everyday words never move the slide; clear terms still do")
 print("ALL PASSED")

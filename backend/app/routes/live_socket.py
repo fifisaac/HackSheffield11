@@ -157,7 +157,7 @@ class Live:
         await live.push(self.lecture_id, {"type": "coverage", "coverage": coverage.model_dump()})
         await self.handle(self.timing.on_segment(segment, coverage))
         # Which slide the sentence is about, judged without leaning to the slide on screen.
-        guess = self.coverage.words.match(self.lecture_id, segment, None)
+        guess = self.coverage.words.slide_guess(self.lecture_id, segment)
         moved = self.follow.on_coverage(guess, time.monotonic())
         if moved is not None and moved != self.slide:  # the talk moved on: follow it
             self.slide = moved

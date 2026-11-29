@@ -86,6 +86,31 @@ def _weights(docs: list[set[str]]) -> dict[str, float]:
     return {w: math.log(1 + n / c) for w, c in df.items()}
 
 
+# Everyday words a lecturer says all the time. They never point at a slide, however few slides use them.
+_GENERIC = {_stem(w) for w in """
+about above actually after again against almost along already also although always among another answer anyone
+anything around away basically because become before begin being below best better between bigger break bring
+call came case cases change changes changing check choose class clear close come comes coming complex complicated
+collect collection could course different direction does doing done down during each early easy either else
+end enough even every everyone everything example exactly fact fairly find first follow following found four
+from front further give given gives going good great guess half hand happen happens hard have having here high
+hold hope however idea important instead just keep kind know large last later least left less lecture lectures
+let like likely little long look looking looks lot lots machine made make makes making many maybe mean means
+might minute minutes more most move moving much must need needs never next nice nothing notice number numbers
+often okay once only order other others over part particular people perhaps place plus point points possible
+pretty probably problem problems question questions quick quite rather really reason remember right same say
+second section see seen sense set several should show shown side similar simple simply since slide slides small
+something sometimes sort start started step steps still stuff such sure take taking talk tell than thank thanks
+that then there these thing things think third this those though three through time times today together told
+top towards true try trying turn two under understand until upon usually very want week well were what when
+where whether which while whole why will with within without work works world would write year years yet your
+""".split()}
+
+DISTINCT_MIN = 2  # distinctive words a sentence must share with a slide to point at it
+DISTINCT_SHARE = 0.05  # a distinctive word is on at most this share of the slides...
+DISTINCT_MAX_SLIDES = 4  # ...and on at most this many
+
+
 class Matcher:
     """Built once per lecture from its facts and slides, then used on every sentence."""
 
@@ -99,6 +124,12 @@ class Matcher:
                      for f in self.facts}
         self.slide_words = {s.number: set(words(s.text)) for s in slides}
         self.slide_w = _weights(list(self.slide_words.values()))
+        # For following the talk: how many slides use each word.
+        self.slide_df: dict[str, int] = {}
+        for ws in self.slide_words.values():
+            for w in ws:
+                self.slide_df[w] = self.slide_df.get(w, 0) + 1
+        self.distinct_max = max(2, min(DISTINCT_MAX_SLIDES, round(len(slides) * DISTINCT_SHARE)))
 
     @staticmethod
     def _anchors(f: Fact) -> list[set[str]]:
@@ -134,6 +165,26 @@ class Matcher:
         scores = {n: sum(self.slide_w.get(w, 0) for w in said & sw) for n, sw in self.slide_words.items()}
         best = max(scores.values(), default=0)
         return max(scores, key=lambda n: scores[n]) if best > 0 else None
+
+    def slide_guess(self, lecture_id: str, segment: TranscriptSegment) -> Coverage:
+        """Which slide a sentence is about, judged on its own (no leaning to the slide on screen),
+        for following the talk. Only clear evidence names a slide: a fact of that slide, or at
+        least DISTINCT_MIN distinctive words shared with it (words of 5+ letters used on only a few
+        slides). Everyday words that happen to be on a slide ("need", "find", "times", "function")
+        never move the lecture. slide is None when the evidence is not clear."""
+        said = set(words(segment.text))
+        covered = [f.id for f in self.facts if self._covers(f.id, said)]
+        refs = [self.refs[fid] for fid in covered if self.refs[fid] is not None]
+        slide = max(set(refs), key=refs.count) if refs else None
+        if slide is None:
+            distinct = {w for w in said - _GENERIC if len(w) >= 5 and 0 < self.slide_df.get(w, 0) <= self.distinct_max}
+            scores = {n: len(distinct & sw) for n, sw in self.slide_words.items()}
+            best = max(scores.values(), default=0)
+            leaders = [n for n, v in scores.items() if v == best]
+            if best >= DISTINCT_MIN and len(leaders) == 1:
+                slide = leaders[0]
+        return Coverage(lecture_id=lecture_id, segment_id=segment.id, slide=slide,
+                        fact_ids=[f for f in covered if self.refs[f] == slide], on_topic=slide is not None)
 
     def match(self, lecture_id: str, segment: TranscriptSegment, current_slide: int | None = None) -> Coverage:
         said_list = words(segment.text)
