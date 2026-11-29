@@ -106,6 +106,14 @@ top towards true try trying turn two under understand until upon usually very wa
 where whether which while whole why will with within without work works world would write year years yet your
 """.split()}
 
+_RECAP = re.compile(r"\b(summary|summari[sz]e|take[- ]home|recap|overview|outline|objectives|agenda|contents|"
+                    r"conclusions?|further reading|references|key takeaways|looking ahead|coming up|questions\?)\b", re.I)
+
+
+def _first_line(text: str) -> str:
+    return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
 DISTINCT_MIN = 2  # distinctive words a sentence must share with a slide to point at it
 DISTINCT_SHARE = 0.05  # a distinctive word is on at most this share of the slides...
 DISTINCT_MAX_SLIDES = 4  # ...and on at most this many
@@ -123,6 +131,10 @@ class Matcher:
         self.refs = {f.id: int(f.source.ref) if f.source.kind == "slide" and f.source.ref.isdigit() else None
                      for f in self.facts}
         self.slide_words = {s.number: set(words(s.text)) for s in slides}
+        # Summary, overview and outline slides repeat the whole lecture: talk about any topic
+        # matches them, so they never pull the lecture forward (a replay of Lecture 5 jumped to
+        # "Take home messages" 8 times).
+        self.recap_slides = {s.number for s in slides if _RECAP.search(_first_line(s.text))}
         self.slide_w = _weights(list(self.slide_words.values()))
         # For following the talk: how many slides use each word.
         self.slide_df: dict[str, int] = {}
@@ -139,6 +151,15 @@ class Matcher:
         if f.type == "category":
             return [set(words(m)) for c in f.data.categories for m in c.members]
         return []
+
+    def _pins_slide(self, fid: str) -> bool:
+        """Whether a fact points at its own slide. Not when its term runs through the lecture: in
+        Lecture 5 "decision boundary" is on seven slides, and talk about it on slide 27 jumped the
+        lecture to slide 49, where that fact happened to be taken from."""
+        terms = [a for a in self.anchors[fid] if a]
+        if not terms:
+            return True
+        return any(all(self.slide_df.get(w, 0) <= self.distinct_max for w in a) for a in terms)
 
     def _covers(self, fid: str, said: set[str]) -> bool:
         k = self.fact_words[fid]
@@ -166,19 +187,31 @@ class Matcher:
         best = max(scores.values(), default=0)
         return max(scores, key=lambda n: scores[n]) if best > 0 else None
 
-    def slide_guess(self, lecture_id: str, segment: TranscriptSegment) -> Coverage:
+    def slide_guess(self, lecture_id: str, segment: TranscriptSegment, near: int | None = None) -> Coverage:
         """Which slide a sentence is about, judged on its own (no leaning to the slide on screen),
         for following the talk. Only clear evidence names a slide: a fact of that slide, or at
         least DISTINCT_MIN distinctive words shared with it (words of 5+ letters used on only a few
         slides). Everyday words that happen to be on a slide ("need", "find", "times", "function")
-        never move the lecture. slide is None when the evidence is not clear."""
+        never move the lecture. slide is None when the evidence is not clear.
+
+        A covered fact whose term runs through the lecture ("decision boundary", "linear
+        regression") does not point at its own slide; with `near` (the slide on screen) it points
+        at the nearest slide that mentions the term, as a plain vote without fact_ids."""
         said = set(words(segment.text))
         covered = [f.id for f in self.facts if self._covers(f.id, said)]
-        refs = [self.refs[fid] for fid in covered if self.refs[fid] is not None]
+        refs = [self.refs[fid] for fid in covered
+                if self.refs[fid] is not None and self.refs[fid] not in self.recap_slides and self._pins_slide(fid)]
         slide = max(set(refs), key=refs.count) if refs else None
+        if slide is None and near is not None:
+            spread = [fid for fid in covered if not self._pins_slide(fid)]
+            mentions = {n for fid in spread for a in self.anchors[fid] if a
+                        for n, sw in self.slide_words.items() if a <= sw and n not in self.recap_slides and n != near}
+            if mentions:
+                closest = min(mentions, key=lambda n: (abs(n - near), n < near))
+                return Coverage(lecture_id=lecture_id, segment_id=segment.id, slide=closest, fact_ids=[], on_topic=True)
         if slide is None:
             distinct = {w for w in said - _GENERIC if len(w) >= 5 and 0 < self.slide_df.get(w, 0) <= self.distinct_max}
-            scores = {n: len(distinct & sw) for n, sw in self.slide_words.items()}
+            scores = {n: len(distinct & sw) for n, sw in self.slide_words.items() if n not in self.recap_slides}
             best = max(scores.values(), default=0)
             leaders = [n for n, v in scores.items() if v == best]
             if best >= DISTINCT_MIN and len(leaders) == 1:

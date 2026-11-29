@@ -56,6 +56,7 @@ ARMED = 20.0  # how long a signal stays usable
 SUGGESTION_EXPIRES = 30.0
 POLL_OPEN_MAX = 120.0  # if B never reports a close, a poll stops blocking after this
 ALTERNATIVES = 3
+REACH_AHEAD = 6  # questions may come from up to this many slides past the one on screen (following can lag)
 LOW_CORRECT = 60.0  # percent; below this a result is weak
 CONFUSED = 20.0  # percent pressing Still confused; at or above this a result is weak
 
@@ -434,10 +435,16 @@ class Timing:
         return self.poll_open_since is not None and now - self.poll_open_since < POLL_OPEN_MAX
 
     def _candidates(self) -> list[CheckInQuestion]:
-        """Slide questions on covered facts that have not been asked about yet."""
+        """Slide questions on covered facts that have not been asked about yet, from slides the
+        lecture has reached (up to REACH_AHEAD slides on). A preview ("later we'll see neural
+        networks") matches a later slide's fact but is not teaching it."""
         now = self.clock()
         return [q for fid in self.covered if fid not in self.asked_facts
-                for q in self.by_fact.get(fid, []) if self._offerable(q, now) and q.source == "slide"]
+                for q in self.by_fact.get(fid, []) if self._offerable(q, now) and q.source == "slide"
+                and self._reached(q)]
+
+    def _reached(self, q: CheckInQuestion) -> bool:
+        return self.current_slide is None or q.slide <= self.current_slide + REACH_AHEAD
 
     def _rank(self, qs: list[CheckInQuestion]) -> list[CheckInQuestion]:
         """Rejected last; pass before borderline; the most recently covered fact (so the slide

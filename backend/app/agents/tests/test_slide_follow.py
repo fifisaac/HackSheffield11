@@ -33,10 +33,13 @@ print("OK  a stray sentence in between does not stop the move")
 F = SlideFollower(); F.manual(5, 0)
 assert F.on_coverage(cov(4), 1) is None and F.on_coverage(cov(4), 2) is None
 assert F.on_coverage(cov(4), 3) == 4
-assert F.on_coverage(cov(12), 4) is None and F.on_coverage(cov(12), 5) is None and F.on_coverage(cov(12), 6) == 12
+assert F.on_coverage(cov(12), 4) is None and F.on_coverage(cov(12), 5) is None and F.on_coverage(cov(12), 6) == 12  # 8 ahead
+F = SlideFollower(); F.manual(2, 0)
+assert [F.on_coverage(cov(21, facts=["x"]), 1), F.on_coverage(cov(21), 2)] == [None, None], "20 ahead needs 4 votes"
+assert F.on_coverage(cov(21), 3) == 21
 F = SlideFollower(); F.manual(3, 0)
 assert F.on_coverage(cov(1, facts=["f1"]), 1) is None and F.on_coverage(cov(1), 2) == 1   # a clear sentence + one more
-print("OK  going back or jumping far ahead needs 3 votes (a sentence covering a fact counts 2)")
+print("OK  going back or up to 8 ahead needs 3 votes, further needs 4 (a sentence covering a fact counts 2)")
 
 # 5. A manual change wins for 30 s; the first slide (page opening) holds nothing
 F = SlideFollower(); F.manual(1, 0)
@@ -75,4 +78,20 @@ for t in ["So we just need to find the first change, and then times it by the va
     assert live.words.slide_guess("l", seg(30, t)).slide is None, t
 assert live.words.slide_guess("l", seg(31, "So the acknowledgement confirms the segment arrived.")).slide is not None
 print("OK  everyday words never move the slide; clear terms still do")
+
+# 9. Votes expire: two mentions of a slide minutes apart do not add up; fresh talk outweighs old
+F = SlideFollower(); F.manual(2, 0)
+assert F.on_coverage(cov(21, facts=["x"]), 10) is None and F.on_coverage(cov(21, facts=["x"]), 130) is None
+F = SlideFollower(); F.manual(21, 0)
+for t in (10, 20, 30):
+    F.on_coverage(cov(21, facts=["x"]), t)                   # talk about the slide on screen, long ago
+assert F.on_coverage(cov(25), 300) is None and F.on_coverage(cov(25, facts=["y"]), 305) == 25
+print("OK  votes expire after 90 s")
+
+# 10. A summary slide that repeats the lecture never pulls the slide forward
+with_summary = slides + [Slide(number=5, text="Take home messages\nThe TCP three-way handshake: client sends SYN, server replies SYN-ACK, client sends ACK. A port identifies an application.")]
+summ = LiveCoverage("l", facts, with_summary, use_llm=False)
+g = summ.words.slide_guess("l", seg(40, "First the client sends a SYN, then the server replies with a SYN-ACK."), near=1)
+assert g.slide == 2, g
+print("OK  a summary slide never pulls the lecture forward")
 print("ALL PASSED")
