@@ -173,7 +173,7 @@ class AnswerIn(Model):
 
 # Typed answers get three tries. Items with options get one.
 TYPED_TRIES = 3
-CHOICE_TRIES = 1
+CHOICE_TRIES = 2  # items with 3 or more options; with only two (true or false) there is 1 try
 
 
 class AnswerOut(Model):

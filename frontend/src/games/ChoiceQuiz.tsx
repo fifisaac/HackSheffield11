@@ -6,7 +6,8 @@ import { ResultBox, ScoreCard } from "./parts";
 import SourceNote from "./SourceNote";
 import { choiceClass, focusFirst, primaryButton, quietButton, type ChoiceState } from "./ui";
 
-// One question at a time, one try each, then the answer, explanation and source.
+// One question at a time. Three or more options give a second try after a hint,
+// then the answer, explanation and source.
 // Used by odd one out and true or false.
 // Keyboard: Tab to an option, Enter or Space to answer, focus then moves to Next.
 
@@ -24,7 +25,7 @@ type Props = GameProps & {
 
 export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOptions, revealText, answerLabel, noun }: Props) {
   const results = new Map(progress.map((p) => [p.item_id, p]));
-  const firstOpen = game.items.findIndex((i) => !results.has(i.id));
+  const firstOpen = game.items.findIndex((i) => results.get(i.id)?.result.tries_left !== 0);
   const [index, setIndex] = useState(firstOpen === -1 ? game.items.length : firstOpen);
 
   // Where focus goes after the student acts, so keyboard play never drops to the top of the page.
@@ -35,7 +36,8 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
   const afterRender = useAfterRender();
 
   const item = game.items[index];
-  const done = item ? results.get(item.id) : undefined;
+  const latest = item ? results.get(item.id) : undefined;
+  const done = latest?.result.tries_left === 0 ? latest : undefined;
 
   useEffect(() => {
     if (focusTarget === "item") focusFirst(itemRef.current);
@@ -80,13 +82,13 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
           key={item.id}
           item={item}
           options={item.options.length > 0 ? item.options : (fallbackOptions ?? [])}
-          chosen={done?.last_response ?? null}
-          result={done?.result ?? null}
+          chosen={latest?.last_response ?? null}
+          result={latest?.result ?? null}
           revealText={revealText}
           answerLabel={answerLabel}
           onAnswer={async (response) => {
             const result = await onAnswer(item.id, response);
-            setFocusTarget("next");
+            if (result.tries_left === 0) setFocusTarget("next");
             return result;
           }}
         />
@@ -112,7 +114,7 @@ function Dots({ items, results, current }: { items: Item[]; results: Map<string,
       {items.map((it, i) => {
         const r = results.get(it.id)?.result;
         // Right is a filled dot, wrong a hollow ring, so the shape differs as well as the colour.
-        const look = r ? (r.correct ? "dot-right" : "dot-wrong") : "";
+        const look = r && r.tries_left === 0 ? (r.correct ? "dot-right" : "dot-wrong") : "";
         return <li key={it.id} className={`dot ${look} ${i === current ? "dot-here" : ""}`} />;
       })}
     </ol>
@@ -134,7 +136,8 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
   const [error, setError] = useState(false);
   const fieldsetRef = useRef<HTMLFieldSetElement>(null);
   const afterRender = useAfterRender();
-  const finished = result !== null;
+  const finished = result?.tries_left === 0;
+  const missed = !!result && !finished; // a try left
   const answerText = options.find((o) => o.id === result?.answer)?.text;
 
   async function choose(optionId: string) {
@@ -167,7 +170,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
       <div className="options">
         {options.map((option) => {
           const state: ChoiceState = !finished
-            ? "open"
+            ? missed && chosen === option.id ? "wrong-pick" : "open"
             : result.answer === option.id
               ? "answer"
               : chosen === option.id && !result.correct
@@ -179,7 +182,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
               type="button"
               data-option={option.id}
               onClick={() => choose(option.id)}
-              disabled={finished || sending !== null}
+              disabled={finished || sending !== null || (missed && chosen === option.id)}
               aria-pressed={chosen === option.id}
               className={`${choiceClass(state, sending === option.id)} option`}
             >
@@ -196,6 +199,11 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
       {error && <p className="send-error">That answer did not send. Try again.</p>}
 
       <div role="status">
+        {missed && (
+          <ResultBox tone="wrong" title="Not quite. One more try.">
+            {result.hint && <p>{result.hint}</p>}
+          </ResultBox>
+        )}
         {finished && (
           <ResultBox
             tone={result.correct ? "right" : "wrong"}
