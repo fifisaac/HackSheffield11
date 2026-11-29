@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 38, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap
+assert swept == 39, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap, slips
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -201,6 +201,13 @@ assert progress_of(s4, "g_odd") == {}, "students must not see each other's progr
 seeded = progress_of(stu, "g_cross")["x1"]  # the sample data has u_s1 solving x1
 assert seeded["result"]["correct"] and seeded["result"]["answer"] == "PORT", seeded
 say(stu, "g_cross", "x1", "port", 409)
+# My slips: only your own finished items that you missed first time.
+slips = s3.get("/api/student/lectures/lec_demo/slips").json()
+mine = {(p["game_id"], p["item_id"]) for p in slips}
+assert ("g_cross", x["id"]) in mine and ("g_cross", z["id"]) in mine and ("g_cross", y["id"]) not in mine, mine
+assert all(p["answer"] and p["prompt"] for p in slips)
+assert client("student5", "student-demo").get("/api/student/lectures/lec_demo/slips").json() == []
+print("slips ok")
 print("progress ok")
 
 # Every try is stored with its number; the user comes from the session.

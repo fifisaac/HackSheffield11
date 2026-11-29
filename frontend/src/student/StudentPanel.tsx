@@ -11,6 +11,7 @@ import { useSession } from "../shared/session";
 import { answer, getGames, getProgress, getRecap, getStatus, isFinished, openGame } from "./data";
 import LivePoll from "./LivePoll";
 import LoadError from "./LoadError";
+import Slips from "./Slips";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -322,6 +323,7 @@ export default function StudentPanel() {
                 </li>
               ))}
             </ul>
+            <Slips lectureId={lectureId} sample={sample} />
             {recap.length > 0 && (
               <div className="section">
                 <Recap items={recap} />

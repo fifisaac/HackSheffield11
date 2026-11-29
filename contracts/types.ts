@@ -230,6 +230,15 @@ export type JoinSession = {
 };
 export type JoinOut = { lecture_id: string };
 export type StudentLecture = { lecture_id: string; title: string; live: boolean; ended: boolean };
+export type Slip = {
+  game_id: string;
+  item_id: string;
+  prompt: string;
+  answer: string;
+  explanation: string;
+  source: Source | null;
+};
+
 export type PollRecap = {
   poll_id: string;
   prompt: string;
