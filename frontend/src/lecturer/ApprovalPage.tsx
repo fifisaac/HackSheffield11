@@ -23,7 +23,6 @@ export default function ApprovalPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
-  const [bulk, setBulk] = useState(false);
 
   useEffect(() => {
     // Ignore a load that finishes after the page has moved on, and retry a dropped connection.
@@ -48,24 +47,6 @@ export default function ApprovalPage() {
     setSaving(null);
   }
 
-  /** The lecturer's one-click decision for every fact in `targets`. Saved one at a time,
-   * so the count goes up as each is stored and one failure does not undo the rest. */
-  async function decideAll(targets: Fact[], approval: Approval) {
-    setBulk(true);
-    setError("");
-    let failed = 0;
-    for (const fact of targets) {
-      try {
-        const saved = await decideFact(fact, approval);
-        setMaterial((m) => m && { ...m, facts: m.facts.map((f) => (f.id === saved.id ? saved : f)) });
-      } catch {
-        failed += 1;
-      }
-    }
-    if (failed) setError(`${failed} of ${targets.length} decisions were not saved. Try again.`);
-    setBulk(false);
-  }
-
   async function finish() {
     setBuilding(true);
     try {
@@ -82,11 +63,6 @@ export default function ApprovalPage() {
   const { facts } = material;
   const decided = facts.filter((f) => f.approval !== "pending").length;
   const approved = facts.filter((f) => f.approval === "approved").length;
-  const undecided = (verdict: "pass" | "reject") =>
-    facts.filter((f) => f.approval === "pending" && f.review?.verdict === verdict);
-  const passed = undecided("pass");
-  const failedReview = undecided("reject");
-  const flagged = facts.filter((f) => f.approval === "pending" && f.review?.verdict !== "pass" && f.review?.verdict !== "reject");
 
   function sourceText(fact: Fact) {
     const { kind, ref } = fact.source;
@@ -104,28 +80,10 @@ export default function ApprovalPage() {
 
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-gray-300 bg-white py-2">
         <span aria-live="polite">{decided} of {facts.length} decided, {approved} approved</span>
-        {passed.length > 0 && (
-          <button className="rounded bg-green-800 px-3 py-2 text-white disabled:opacity-40"
-            disabled={bulk || building} onClick={() => decideAll(passed, "approved")}>
-            Approve the {passed.length} the reviewer passed
-          </button>
-        )}
-        {failedReview.length > 0 && (
-          <button className="rounded border border-red-700 px-3 py-2 text-red-800 disabled:opacity-40"
-            disabled={bulk || building} onClick={() => decideAll(failedReview, "rejected")}>
-            Reject the {failedReview.length} the reviewer rejected
-          </button>
-        )}
         <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={decided < facts.length || approved === 0 || building || bulk} onClick={finish}>
+          disabled={decided < facts.length || approved === 0 || building} onClick={finish}>
           {building ? "Building games..." : decided < facts.length ? "Decide every fact to continue" : "Build games from approved facts"}
         </button>
-        {flagged.length > 0 && passed.length === 0 && failedReview.length === 0 && (
-          <button className="text-sm text-amber-900 underline"
-            onClick={() => document.getElementById(`fact-${flagged[0].id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>
-            {flagged.length === 1 ? "1 fact the reviewer flagged needs" : `${flagged.length} facts the reviewer flagged need`} your decision. Show me
-          </button>
-        )}
       </div>
 
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -134,7 +92,7 @@ export default function ApprovalPage() {
         {facts.map((fact) => {
           const source = sourceText(fact);
           return (
-            <li key={fact.id} id={`fact-${fact.id}`} className={`scroll-mt-20 rounded-lg border-2 p-3 ${
+            <li key={fact.id} className={`rounded-lg border-2 p-3 ${
               fact.approval === "approved" ? "border-green-700" : fact.approval === "rejected" ? "border-gray-300 opacity-60" : "border-gray-400"}`}>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold">{TYPE_LABEL[fact.type]}</span>
@@ -161,21 +119,26 @@ export default function ApprovalPage() {
                     <p className="mt-2 text-sm">Reviewer's reason: {fact.review.reason}</p>
                   )}
                 </div>
-                <SourceBox label={source.label} text={source.text} quote={fact.source.quote} />
+                <figure className="min-w-0 rounded bg-gray-50 p-2 text-sm">
+                  <figcaption className="font-semibold">{source.label}</figcaption>
+                  <p className="mt-1 whitespace-pre-line">
+                    <Highlight text={source.text} quote={fact.source.quote} />
+                  </p>
+                </figure>
               </div>
 
               {editing !== fact.id && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button className="rounded bg-green-800 px-3 py-1 text-white disabled:opacity-40"
-                    disabled={bulk || saving === fact.id || fact.approval === "approved"} onClick={() => decide(fact, "approved")}>
+                    disabled={saving === fact.id || fact.approval === "approved"} onClick={() => decide(fact, "approved")}>
                     Approve
                   </button>
                   <button className="rounded border border-gray-500 px-3 py-1 disabled:opacity-40"
-                    disabled={bulk || saving === fact.id} onClick={() => setEditing(fact.id)}>
+                    disabled={saving === fact.id} onClick={() => setEditing(fact.id)}>
                     Edit
                   </button>
                   <button className="rounded border border-red-700 px-3 py-1 text-red-800 disabled:opacity-40"
-                    disabled={bulk || saving === fact.id || fact.approval === "rejected"} onClick={() => decide(fact, "rejected")}>
+                    disabled={saving === fact.id || fact.approval === "rejected"} onClick={() => decide(fact, "rejected")}>
                     Reject
                   </button>
                 </div>
@@ -188,45 +151,21 @@ export default function ApprovalPage() {
   );
 }
 
-/** Where the quote sits in the source, ignoring differences in whitespace, or null if it is not there. */
-function findQuote(text: string, quote: string): { source: string; at: number; length: number } | null {
-  if (!text) return null;
-  // Prefer an exact match so the slide keeps its line breaks.
-  const exact = text.indexOf(quote);
-  if (exact >= 0) return { source: text, at: exact, length: quote.length };
+/** Marks the quoted part of the source, ignoring differences in whitespace. */
+function Highlight({ text, quote }: { text: string; quote: string }) {
+  if (!text) return <span className="text-red-800">Source not found.</span>;
   const squash = (s: string) => s.replace(/\s+/g, " ").trim();
-  const source = squash(text);
-  const at = source.indexOf(squash(quote));
-  return at >= 0 ? { source, at, length: squash(quote).length } : null;
-}
-
-/** The quoted words, with the whole slide one click away. A quote that is not in its source
- * shows a warning and the whole source straight away, so it is never hidden. */
-function SourceBox({ label, text, quote }: { label: string; text: string; quote: string }) {
-  const found = findQuote(text, quote);
-  const marked = found && found.source.slice(found.at, found.at + found.length);
-  return (
-    <figure className="min-w-0 rounded bg-gray-50 p-2 text-sm">
-      <figcaption className="font-semibold">{label}</figcaption>
-      {found ? (
-        <p className="mt-1 whitespace-pre-line"><mark className="bg-yellow-200">{marked}</mark></p>
-      ) : (
-        <p className="mt-1 text-red-800">{text ? "The quoted words are not in this source." : "Source not found."}</p>
-      )}
-      {text && (
-        <details className="mt-1" open={!found}>
-          <summary className="cursor-pointer text-gray-700 underline">
-            {label.startsWith("Slide") ? "Show the whole slide" : "Show the whole passage"}
-          </summary>
-          <p className="mt-1 whitespace-pre-line">
-            {found ? (
-              <>{found.source.slice(0, found.at)}<mark className="bg-yellow-200">{marked}</mark>{found.source.slice(found.at + found.length)}</>
-            ) : text}
-          </p>
-        </details>
-      )}
-    </figure>
-  );
+  // Prefer an exact match so the slide keeps its line breaks.
+  let source = text;
+  let at = text.indexOf(quote);
+  let length = quote.length;
+  if (at < 0) {
+    source = squash(text);
+    at = source.indexOf(squash(quote));
+    length = squash(quote).length;
+  }
+  if (at < 0) return <>{text} <span className="block text-red-800">The quoted words are not in this source.</span></>;
+  return <>{source.slice(0, at)}<mark className="bg-yellow-200">{source.slice(at, at + length)}</mark>{source.slice(at + length)}</>;
 }
 
 function FactView({ fact }: { fact: Fact }) {
