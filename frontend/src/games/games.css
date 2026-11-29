@@ -1,0 +1,312 @@
+/* same order as tailwind, whichever file loads first */
+@layer theme, base, components, utilities;
+
+.choice {
+  border: 1.5px solid var(--rule);
+  border-radius: 2px;
+  background: var(--card);
+  padding: 10px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-align: left;
+}
+.choice-sm {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+.choice:disabled {
+  cursor: default;
+}
+.choice-open:hover {
+  border-color: var(--ink);
+  background: var(--accent-wash);
+}
+.choice-answer {
+  border-color: var(--good);
+  background: var(--good-wash);
+}
+.choice-wrong-pick {
+  border: 1.5px dashed var(--bad);
+  background: var(--bad-wash);
+}
+.choice-other {
+  color: var(--faded);
+  background: transparent;
+}
+.sending {
+  opacity: 0.6;
+}
+
+@layer components {
+  .empty-note {
+    font-size: 0.875rem;
+    color: var(--faded);
+  }
+  .no-outline {
+    outline: none;
+  }
+  .small-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+  .game-icon {
+    width: 20px;
+    height: 20px;
+  }
+  .send-error {
+    margin-top: 8px;
+    font-size: 0.875rem;
+    color: var(--bad);
+  }
+
+  .quiz-top, .quiz-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .quiz-top {
+    margin-bottom: 12px;
+  }
+  .quiz-nav {
+    margin-top: 16px;
+  }
+  .quiz-back:disabled {
+    visibility: hidden;
+  }
+  .quiz-count {
+    font-size: 0.75rem;
+    color: var(--faded);
+  }
+  .dots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--rule);
+  }
+  .dot-right {
+    background: var(--good);
+    border-color: var(--good);
+  }
+  .dot-wrong {
+    border: 1.5px solid var(--bad);
+  }
+  .dot-here {
+    width: 16px;
+  }
+  .question {
+    margin-bottom: 12px;
+    font-family: var(--serif);
+    font-size: 1.05rem;
+    line-height: 1.35;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .result {
+    margin-top: 12px;
+    border: 1.5px solid var(--ink);
+    padding: 10px 12px;
+    font-size: 0.875rem;
+  }
+  .result-right {
+    background: var(--good-wash);
+  }
+  .result-wrong {
+    background: var(--bad-wash);
+  }
+  .result-shown {
+    background: var(--warn-wash);
+  }
+  .result-info {
+    background: var(--card);
+  }
+  .result-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  .result-mark {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border: 1.5px solid var(--ink);
+    font-size: 0.75rem;
+  }
+  .result-body {
+    display: grid;
+    gap: 8px;
+    margin-top: 6px;
+    padding-left: 28px;
+  }
+
+  .source {
+    border: 1px solid var(--rule);
+    background: var(--card);
+    padding: 8px 12px;
+    font-size: 0.75rem;
+  }
+  .source-from {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: var(--faded);
+  }
+  .source-quote {
+    border-left: 2px solid var(--ink);
+    padding-left: 8px;
+    font-family: var(--serif);
+    font-style: italic;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .progress {
+    width: 100%;
+    height: 7px;
+    border: 1px solid var(--ink);
+    background: var(--card);
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+  }
+
+  .score-card {
+    border: 1.5px solid var(--ink);
+    background: var(--card);
+    padding: 20px 16px;
+    text-align: center;
+  }
+  .score-big {
+    display: block;
+    font-family: var(--serif);
+    font-size: 1.9rem;
+  }
+  .score-of {
+    color: var(--faded);
+  }
+  .score-line {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.875rem;
+    color: var(--faded);
+  }
+  .score-detail {
+    margin-top: 12px;
+    font-size: 0.875rem;
+    text-align: left;
+  }
+  .score-review {
+    margin-top: 16px;
+  }
+
+  .streak {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--warn);
+    background: var(--warn-wash);
+    padding: 1px 8px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--warn);
+  }
+
+  .sequence, .steps {
+    display: grid;
+    gap: 12px;
+  }
+  .steps {
+    gap: 8px;
+  }
+  .sequence-intro {
+    font-size: 0.875rem;
+    color: var(--faded);
+  }
+  .step {
+    border: 1.5px solid var(--ink);
+    background: var(--card);
+    padding: 10px 12px;
+    outline: none;
+  }
+  .step-right {
+    background: var(--good-wash);
+  }
+  .step-wrong {
+    border-style: dashed;
+    background: var(--bad-wash);
+  }
+  .step-text {
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .positions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .step-status {
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .verdict {
+    display: inline-block;
+    margin-top: 6px;
+  }
+  .verdict-right {
+    color: var(--good);
+  }
+  .verdict-wrong {
+    color: var(--bad);
+  }
+  .step-why {
+    color: var(--faded);
+  }
+  .order-title {
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .order {
+    display: grid;
+    gap: 4px;
+  }
+  .order-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .order-num {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border: 1px solid var(--ink);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+}

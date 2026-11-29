@@ -5,6 +5,7 @@ import { USE_SAMPLES } from "../login/auth";
 import type { Game, GameType, ItemProgress, Source, StudentGame } from "../shared/contracts";
 import { loadBuildNotes, loadGames, loadSources, markPreview, setReleased } from "./games";
 import { withRetry } from "./lectures";
+import "./lecturer.css";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -50,53 +51,55 @@ export default function ReleasePage() {
   const released = games.filter((g) => g.released).length;
 
   return (
-    <section className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold">Preview and release games</h1>
+    <section>
+      <header>
+        <h1 className="page-title">Preview and release games</h1>
         <p>Students only see a game once you release it. Try each one first; your answers are not counted.</p>
-        {USE_SAMPLES && <p className="text-sm text-gray-600">Sample mode: changes are not saved.</p>}
+        {USE_SAMPLES && <p className="note">Sample mode: changes are not saved.</p>}
       </header>
 
-      <p aria-live="polite">{released} of {games.length} released to students</p>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
+      <p className="section" aria-live="polite">{released} of {games.length} released to students</p>
+      {error && <p role="alert" className="error">{error}</p>}
       {games.length === 0 && notes.length === 0 && <p>No games were built. Check that you approved enough facts.</p>}
       {notes.length > 0 && (
-        <div className="rounded-lg border border-amber-600 bg-amber-50 p-3 text-amber-950">
-          <p className="font-semibold">{games.length === 0 ? "No games were built" : "Not every game could be built"}</p>
-          <ul className="mt-1 list-disc pl-5 text-sm">
+        <div className="lec-notice">
+          <p className="lec-strong">{games.length === 0 ? "No games were built" : "Not every game could be built"}</p>
+          <ul className="lec-bulleted">
             {notes.map((n) => <li key={n}>{n}</li>)}
           </ul>
-          <p className="mt-1 text-sm">Approve more facts of that kind, then build again from the approval screen.</p>
+          <p className="note">Approve more facts of that kind, then build again from the approval screen.</p>
         </div>
       )}
 
-      <ul className="space-y-3">
+      <ul className="lec-ruled">
         {games.map((game) => (
-          <li key={game.game_id} className={`rounded-lg border-2 p-3 ${game.released ? "border-green-700" : "border-gray-400"}`}>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{game.title}</p>
-                <p className="text-sm text-gray-600">{LABELS[game.type]} · {game.items.length} questions</p>
+          <li key={game.game_id}>
+            <div className="lec-row">
+              <div className="lec-main">
+                <p className="lec-strong">{game.title}</p>
+                <p className="note">{LABELS[game.type]} · {game.items.length} questions</p>
               </div>
-              <span className={`rounded px-2 py-0.5 text-sm ${game.released ? "bg-green-100 text-green-900" : "bg-gray-100"}`}>
+              <span className={game.released ? "lec-good" : "note"}>
                 {game.released ? "Students can play" : "Hidden from students"}
               </span>
-              <button className="rounded border border-gray-500 px-3 py-1"
+              <span className="links">
+              <button className="focus-ring"
                 aria-expanded={previewing === game.game_id}
                 onClick={() => setPreviewing(previewing === game.game_id ? null : game.game_id)}>
                 {previewing === game.game_id ? "Close preview" : "Preview"}
               </button>
-              <button className={`rounded px-3 py-1 disabled:opacity-40 ${game.released ? "border border-red-700 text-red-800" : "bg-green-800 text-white"}`}
+              <button className={game.released ? "focus-ring lec-danger" : "focus-ring"}
                 disabled={saving === game.game_id} onClick={() => toggle(game)}>
                 {game.released ? "Hide" : "Release"}
               </button>
+              </span>
             </div>
             {previewing === game.game_id && <Preview game={game} sources={sources} />}
           </li>
         ))}
       </ul>
 
-      <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/dashboard`}>See how the class is doing</Link>
+      <Link className="textlink focus-ring lec-foot" to={`/lecturer/lectures/${lectureId}/dashboard`}>See how the class is doing</Link>
     </section>
   );
 }
@@ -125,12 +128,12 @@ function Preview({ game, sources }: { game: Game; sources: Map<string, Source> }
   }
 
   return (
-    <div className="mt-3 rounded border border-dashed border-gray-400 p-3">
-      <div className="mb-2 flex items-center justify-between text-sm text-gray-600">
+    <div className="lec-preview">
+      <div className="lec-row note">
         <span>Preview: not counted</span>
-        <button className="underline" onClick={restart}>Start again</button>
+        <button className="textlink focus-ring lec-end" onClick={restart}>Start again</button>
       </div>
-      <div className="max-w-sm">
+      <div className="lec-play">
         <Play key={round} game={studentView} progress={progress} onAnswer={onAnswer} />
       </div>
     </div>

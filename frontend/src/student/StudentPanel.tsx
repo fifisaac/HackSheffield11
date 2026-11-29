@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
-import { GameIcon } from "../games/icons";
 import { burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
 import { StreakBadge, useStreak } from "../games/streak";
-import { focusRing, quietButton } from "../games/ui";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
 import { useSession } from "../shared/session";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
 import LoadError from "./LoadError";
+import "./student.css";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -168,53 +167,32 @@ export default function StudentPanel() {
   }, [celebrate, open, paused]);
 
   return (
-    <aside
-      className="max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm text-slate-700 shadow-sm"
-      aria-label="Lecture games"
-    >
-      <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-        <Link
-          to="/student"
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}
-          aria-label="All lectures"
-        >
-          <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75">
-            <path d="M10 3.5L5.5 8l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+    <aside className="stu" aria-label="Lecture games">
+      <header className="stu-head">
+        <Link to="/student" className="btn-link focus-ring" aria-label="All lectures">
+          ← Lectures
         </Link>
-        <div className="min-w-0 flex-1">
-          <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-indigo-600">Lecture games</p>
-          <h1 className="truncate font-semibold text-slate-900">{title || "Lecture"}</h1>
+        <div>
+          <h1>{title || "Lecture"}</h1>
         </div>
-        <button
-          type="button"
-          onClick={togglePause}
-          className={`inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 ${focusRing}`}
-        >
-          <svg aria-hidden viewBox="0 0 12 12" className="h-3 w-3" fill="currentColor">
-            {paused ? <path d="M3.5 2.2v7.6L9.8 6z" /> : <path d="M3 2h2v8H3zM7 2h2v8H7z" />}
-          </svg>
+        <button type="button" onClick={togglePause} className="btn-plain focus-ring">
           {paused ? "Resume" : "Pause"}
         </button>
       </header>
 
-      {paused && (
-        <p className="px-4 py-4 text-center text-xs text-slate-500">Paused. Nothing will change until you resume.</p>
-      )}
+      {paused && <p className="note stu-msg">Paused. Nothing will change until you resume.</p>}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
-      <div className="p-4" hidden={paused}>
-        {sample && (
-          <p className="mb-3 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Showing sample data.</p>
-        )}
+      <div className="stu-body" hidden={paused}>
+        {sample && <p className="note stu-msg">Showing sample data.</p>}
 
         {open && Game ? (
           <div>
-            <div className="mb-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setOpen(null)} className={`${quietButton} shrink-0`}>
+            <div className="stu-progress">
+              <div className="stu-gamebar">
+                <button type="button" onClick={() => setOpen(null)} className="btn-link focus-ring">
                   ← Games
                 </button>
-                <h2 ref={gameHeading} tabIndex={-1} className="min-w-0 flex-1 truncate text-right font-semibold text-slate-900 outline-none">
+                <h2 ref={gameHeading} tabIndex={-1}>
                   {open.title}
                 </h2>
                 <StreakBadge streak={streak} />
@@ -222,62 +200,30 @@ export default function StudentPanel() {
               <ProgressBar done={done} total={open.items.length} label={`${open.title}: finished`} />
             </div>
             {progress === null ? (
-              <p className="py-6 text-center text-slate-400">Loading…</p>
+              <p className="note stu-msg">Loading…</p>
             ) : (
               <Game key={open.game_id} game={open} progress={progress} onAnswer={onAnswer} />
             )}
           </div>
         ) : (
           <>
-            {error ? <LoadError error={error} /> : games === null && <p className="py-6 text-center text-slate-400">Loading…</p>}
-            {games?.length === 0 && (
-              <p className="py-6 text-center text-slate-500">No games yet. They appear here once your lecturer releases them.</p>
-            )}
+            {error ? <LoadError error={error} /> : games === null && <p className="note stu-msg">Loading…</p>}
+            {games?.length === 0 && <p className="note stu-msg">No games yet. They appear here once your lecturer releases them.</p>}
             {allDone && (
-              <div
-                ref={allDoneRef}
-                className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-indigo-50 px-3 py-3"
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-emerald-600 shadow-sm">
-                  <svg aria-hidden viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6 3.5h8v4a4 4 0 0 1-8 0zM6 5H3.5a2.5 2.5 0 0 0 3 2.9M14 5h2.5a2.5 2.5 0 0 1-3 2.9M10 11.5v3M7 16.5h6" />
-                  </svg>
-                </span>
-                <p className="text-sm">
-                  <span className="block font-semibold text-slate-900">All {games!.length} games done.</span>
-                  <span className="text-slate-600">Great work. You can look back over any of them.</span>
-                </p>
+              <div ref={allDoneRef} className="stu-alldone">
+                <p className="stu-done">All {games!.length} games done.</p>
+                <p>Great work. You can look back over any of them.</p>
               </div>
             )}
-            <ul ref={listRef} className="space-y-2">
+            <ul ref={listRef} className="stu-list">
               {games?.map((g) => (
                 <li key={g.game_id}>
-                  <button
-                    type="button"
-                    onClick={() => play(g)}
-                    data-game={g.game_id}
-                    className={`group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left shadow-sm transition-colors duration-150 hover:border-indigo-300 hover:bg-indigo-50/40 motion-reduce:transition-none ${focusRing}`}
-                  >
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
-                      <GameIcon type={g.type} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-slate-900">{g.title}</span>
-                      <span className="block text-xs text-slate-500">
-                        {LABELS[g.type]} · {g.items.length} {COUNT_NOUN[g.type]}
-                      </span>
+                  <button type="button" onClick={() => play(g)} data-game={g.game_id} className="stu-row focus-ring">
+                    <span className="textlink">{g.title}</span>
+                    <span className="note">
+                      {LABELS[g.type]}, {g.items.length} {COUNT_NOUN[g.type]}
                     </span>
                     <RowStatus finished={finishedIn(g)} total={g.items.length} loaded={g.game_id in progressById} />
-                    <svg
-                      aria-hidden
-                      viewBox="0 0 16 16"
-                      className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-indigo-500"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.75"
-                    >
-                      <path d="M6 3.5L10.5 8 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
                   </button>
                 </li>
               ))}
@@ -293,14 +239,10 @@ export default function StudentPanel() {
 function RowStatus({ finished, total, loaded }: { finished: number; total: number; loaded: boolean }) {
   if (!loaded || finished === 0) return null;
   if (finished >= total) {
-    return (
-      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
-        ✓ Done
-      </span>
-    );
+    return <span className="stu-done">Done</span>;
   }
   return (
-    <span className="shrink-0 text-xs font-medium text-slate-500">
+    <span className="note">
       {finished}/{total}
       <span className="sr-only"> done</span>
     </span>

@@ -11,31 +11,23 @@ import { HomeRedirect, homeFor, RequireRole, SessionProvider, useSession } from 
 function Nav() {
   const { sample, check, logout } = useSession();
   const user = check?.user;
-  if (sample) {
-    return (
-      <nav className="mb-6 flex gap-4 underline">
-        <Link to="/login">Log in</Link>
-        <Link to="/lecturer">Lecturer</Link>
-        <Link to="/student">Student</Link>
-      </nav>
-    );
-  }
   return (
-    <nav className="mb-6 flex items-center gap-4">
-      {user ? (
+    <nav className="topbar">
+      <span className="brand">Lecture Games</span>
+      {sample ? (
         <>
-          <Link className="underline" to={homeFor(user.role)}>
-            Home
-          </Link>
-          <span className="ml-auto text-gray-600">{user.display_name}</span>
-          <button className="underline" onClick={logout}>
-            Log out
-          </button>
+          <Link to="/login">Log in</Link>
+          <Link to="/lecturer">Lecturer</Link>
+          <Link to="/student">Student</Link>
+        </>
+      ) : user ? (
+        <>
+          <Link to={homeFor(user.role)}>Home</Link>
+          <span className="who">{user.display_name}</span>
+          <button onClick={logout}>Log out</button>
         </>
       ) : (
-        <Link className="underline" to="/login">
-          Log in
-        </Link>
+        <Link to="/login">Log in</Link>
       )}
     </nav>
   );
@@ -46,8 +38,8 @@ function Nav() {
 export default function App() {
   return (
     <SessionProvider>
-      <main className="mx-auto max-w-3xl p-4">
-        <Nav />
+      <Nav />
+      <main className="page">
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<LoginPage />} />

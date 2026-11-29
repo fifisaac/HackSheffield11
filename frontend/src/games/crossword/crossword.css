@@ -1,0 +1,187 @@
+/* same order as tailwind, whichever file loads first */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .cw {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .cw-empty {
+    color: var(--faded);
+  }
+  .cw-grid {
+    display: grid;
+    gap: 2px;
+  }
+  .cw-square {
+    position: relative;
+    aspect-ratio: 1;
+    min-width: 0;
+  }
+  .cw-num {
+    position: absolute;
+    left: 3px;
+    top: 2px;
+    z-index: 3;
+    font-size: 0.5rem;
+    line-height: 1;
+    color: var(--faded);
+    pointer-events: none;
+  }
+
+  .cw-box {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 2px 0 0;
+    border: 1px solid var(--ink);
+    border-radius: 0;
+    background: var(--card);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-align: center;
+    text-transform: uppercase;
+    caret-color: transparent;
+    outline: none;
+  }
+  /* squares in the current word get a heavy underline */
+  .cw-in-word {
+    background: var(--accent-wash);
+    border-bottom-width: 4px;
+  }
+  .cw-solved {
+    border: 3px solid var(--good);
+    background: var(--good-wash);
+    color: var(--good);
+  }
+  .cw-revealed {
+    border: 1.5px dashed var(--warn);
+    background: var(--warn-wash);
+    color: var(--warn);
+    font-style: italic;
+  }
+  .cw-selected,
+  .cw-box:focus {
+    position: relative;
+    z-index: 2;
+    outline: 3px solid var(--accent);
+    outline-offset: 0;
+  }
+
+  .cw-help {
+    font-size: 0.75rem;
+    color: var(--faded);
+  }
+  .cw-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-bottom: 4px;
+  }
+  .cw-key > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cw-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+  }
+
+  .cw-clue {
+    border: 1.5px solid var(--ink);
+    background: var(--card);
+    padding: 12px;
+  }
+  .cw-label,
+  .cw-heading {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .cw-label {
+    color: var(--accent);
+  }
+  .cw-prompt {
+    margin-top: 2px;
+    font-family: var(--serif);
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+  .cw-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 12px;
+  }
+  .cw-note {
+    font-size: 0.75rem;
+    color: var(--faded);
+  }
+  .cw-next {
+    margin-top: 12px;
+  }
+  .cw-error {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--bad);
+  }
+  .cw-shown-count {
+    text-align: center;
+    color: var(--faded);
+  }
+
+  .cw-lists {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .cw-heading {
+    margin-bottom: 6px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+  .cw-item {
+    width: 100%;
+    padding: 4px 6px;
+    border-left: 3px solid transparent;
+    text-align: left;
+    line-height: 1.35;
+  }
+  .cw-item:hover {
+    background: var(--accent-wash);
+  }
+  .cw-done {
+    color: var(--faded);
+  }
+  .cw-current {
+    border-left-color: var(--ink);
+    background: var(--accent-wash);
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .cw-item-num {
+    margin-right: 4px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .cw-tick {
+    color: var(--good);
+  }
+  .cw-was-shown {
+    color: var(--warn);
+  }
+
+  @media (min-width: 640px) {
+    .cw-box {
+      font-size: 0.875rem;
+    }
+  }
+}

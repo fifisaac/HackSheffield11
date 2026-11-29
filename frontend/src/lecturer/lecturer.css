@@ -1,0 +1,37 @@
+@layer theme, base, components, utilities;
+@layer components {
+  .lec-ruled { border-top: 1px solid var(--ink); margin-top: 8px; overflow-wrap: anywhere; }
+  .lec-ruled > li { border-bottom: 1px solid var(--rule); padding: 10px 0; }
+  .lec-rejected { color: var(--faded); }
+  .lec-toolbar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--rule); padding: 8px 0; margin-top: 16px; }
+  .lec-meta, .lec-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .lec-main { flex: 1 1 14rem; min-width: 0; }
+  .lec-end { margin-left: auto; }
+  .lec-gap { margin-left: 8px; }
+  .lec-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 6px; }
+  @media (min-width: 768px) { .lec-split { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .lec-source { border-left: 2px solid var(--rule); padding-left: 10px; font-size: 0.85rem; }
+  .lec-pre { white-space: pre-line; margin-top: 4px; }
+  .lec-actions { margin-top: 8px; }
+  .links button.lec-danger { color: var(--bad); }
+  .links button:disabled { color: var(--faded); text-decoration: none; cursor: not-allowed; }
+  .lec-strong { font-weight: 700; }
+  .lec-block { display: block; }
+  .lec-good { color: var(--good); background: var(--good-wash); }
+  .lec-warn { color: var(--warn); background: var(--warn-wash); }
+  .lec-bad { color: var(--bad); background: var(--bad-wash); }
+  .lec-mark { background: var(--warn-wash); border-bottom: 2px solid var(--warn); }
+  .lec-numbered { list-style: decimal; padding-left: 20px; }
+  .lec-bulleted { list-style: disc; padding-left: 20px; font-size: 0.85rem; }
+  .lec-input { display: block; width: 100%; border: 1px solid var(--faded); padding: 5px 8px; }
+  .lec-notice { border-left: 3px solid var(--warn); background: var(--warn-wash); padding: 8px 12px; margin-bottom: 8px; }
+  .lec-preview { border-left: 2px solid var(--ink); padding-left: 10px; margin-top: 10px; }
+  .lec-play { max-width: 24rem; margin-top: 8px; }
+  .lec-foot { display: inline-block; margin-top: 24px; }
+  .list th.lec-label { border-bottom: 1px solid var(--rule); padding-top: 8px; vertical-align: top; }
+  .lec-num { font-variant-numeric: tabular-nums; }
+  .lec-bar { position: relative; height: 6px; margin-top: 6px; background: var(--accent-wash); overflow: hidden; }
+  .lec-bar-back, .lec-bar-fill { position: absolute; top: 0; bottom: 0; left: 0; }
+  .lec-bar-back { background: var(--rule); }
+  .lec-bar-fill { background: var(--good); }
+}

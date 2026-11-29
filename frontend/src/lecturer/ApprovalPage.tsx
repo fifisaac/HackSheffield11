@@ -4,6 +4,7 @@ import { USE_SAMPLES } from "../login/auth";
 import type { Approval, Fact } from "../shared/contracts";
 import { buildGames, decideFact, loadMaterial, type Material } from "./facts";
 import { withRetry } from "./lectures";
+import "./lecturer.css";
 
 const TYPE_LABEL: Record<Fact["type"], string> = {
   definition: "Definition",
@@ -11,9 +12,9 @@ const TYPE_LABEL: Record<Fact["type"], string> = {
   category: "Groups",
   claim: "True or false claim",
 };
-const VERDICT_STYLE = { pass: "bg-green-100 text-green-900", flag: "bg-amber-100 text-amber-900", reject: "bg-red-100 text-red-900" };
+const VERDICT_STYLE = { pass: "lec-good", flag: "lec-warn", reject: "lec-bad" };
 const VERDICT_LABEL = { pass: "Reviewer: looks right", flag: "Reviewer: check this", reject: "Reviewer: not supported" };
-const field = "mt-1 block w-full rounded border border-gray-400 px-2 py-1";
+const field = "lec-input focus-ring";
 
 export default function ApprovalPage() {
   const { lectureId = "" } = useParams();
@@ -71,44 +72,43 @@ export default function ApprovalPage() {
   }
 
   return (
-    <section className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold">Approve the facts</h1>
+    <section>
+      <header>
+        <h1 className="page-title">Approve the facts</h1>
         <p>Nothing reaches students until you approve it. Check each fact against its source.</p>
-        {USE_SAMPLES && <p className="text-sm text-gray-600">Sample mode: decisions are not saved.</p>}
+        {USE_SAMPLES && <p className="note">Sample mode: decisions are not saved.</p>}
       </header>
 
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-gray-300 bg-white py-2">
+      <div className="lec-toolbar">
         <span aria-live="polite">{decided} of {facts.length} decided, {approved} approved</span>
-        <button className="rounded bg-gray-900 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
+        <button className="btn focus-ring"
           disabled={decided < facts.length || approved === 0 || building} onClick={finish}>
           {building ? "Building games..." : decided < facts.length ? "Decide every fact to continue" : "Build games from approved facts"}
         </button>
       </div>
 
-      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
 
-      <ul className="space-y-4">
+      <ul className="lec-ruled">
         {facts.map((fact) => {
           const source = sourceText(fact);
           return (
-            <li key={fact.id} className={`rounded-lg border-2 p-3 ${
-              fact.approval === "approved" ? "border-green-700" : fact.approval === "rejected" ? "border-gray-300 opacity-60" : "border-gray-400"}`}>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-semibold">{TYPE_LABEL[fact.type]}</span>
+            <li key={fact.id} className={fact.approval === "rejected" ? "lec-rejected" : undefined}>
+              <div className="lec-meta">
+                <span className="lec-strong">{TYPE_LABEL[fact.type]}</span>
                 {fact.review && (
-                  <span className={`rounded px-2 py-0.5 ${VERDICT_STYLE[fact.review.verdict]}`} title={fact.review.reason}>
+                  <span className={VERDICT_STYLE[fact.review.verdict]} title={fact.review.reason}>
                     {VERDICT_LABEL[fact.review.verdict]}
                   </span>
                 )}
-                {fact.edited && <span className="rounded bg-gray-100 px-2 py-0.5">Edited by you</span>}
-                <span className="ml-auto">
+                {fact.edited && <span className="note">Edited by you</span>}
+                <span className={fact.approval === "approved" ? "lec-end lec-good" : "lec-end"}>
                   {fact.approval === "approved" ? "Approved" : fact.approval === "rejected" ? "Rejected" : "Not decided"}
                 </span>
               </div>
 
-              <div className="mt-2 grid gap-3 md:grid-cols-2">
-                <div className="min-w-0">
+              <div className="lec-split">
+                <div>
                   {editing === fact.id ? (
                     <FactEditor fact={fact} busy={saving === fact.id} onCancel={() => setEditing(null)}
                       onSave={(data) => decide(fact, "approved", data)} />
@@ -116,28 +116,28 @@ export default function ApprovalPage() {
                     <FactView fact={fact} />
                   )}
                   {fact.review && fact.review.verdict !== "pass" && (
-                    <p className="mt-2 text-sm">Reviewer's reason: {fact.review.reason}</p>
+                    <p className="note">Reviewer's reason: {fact.review.reason}</p>
                   )}
                 </div>
-                <figure className="min-w-0 rounded bg-gray-50 p-2 text-sm">
-                  <figcaption className="font-semibold">{source.label}</figcaption>
-                  <p className="mt-1 whitespace-pre-line">
+                <figure className="lec-source">
+                  <figcaption className="lec-strong">{source.label}</figcaption>
+                  <p className="lec-pre">
                     <Highlight text={source.text} quote={fact.source.quote} />
                   </p>
                 </figure>
               </div>
 
               {editing !== fact.id && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button className="rounded bg-green-800 px-3 py-1 text-white disabled:opacity-40"
+                <div className="links lec-actions">
+                  <button className="focus-ring"
                     disabled={saving === fact.id || fact.approval === "approved"} onClick={() => decide(fact, "approved")}>
                     Approve
                   </button>
-                  <button className="rounded border border-gray-500 px-3 py-1 disabled:opacity-40"
+                  <button className="focus-ring"
                     disabled={saving === fact.id} onClick={() => setEditing(fact.id)}>
                     Edit
                   </button>
-                  <button className="rounded border border-red-700 px-3 py-1 text-red-800 disabled:opacity-40"
+                  <button className="focus-ring lec-danger"
                     disabled={saving === fact.id || fact.approval === "rejected"} onClick={() => decide(fact, "rejected")}>
                     Reject
                   </button>
@@ -153,7 +153,7 @@ export default function ApprovalPage() {
 
 /** Marks the quoted part of the source, ignoring differences in whitespace. */
 function Highlight({ text, quote }: { text: string; quote: string }) {
-  if (!text) return <span className="text-red-800">Source not found.</span>;
+  if (!text) return <span className="error">Source not found.</span>;
   const squash = (s: string) => s.replace(/\s+/g, " ").trim();
   // Prefer an exact match so the slide keeps its line breaks.
   let source = text;
@@ -164,8 +164,8 @@ function Highlight({ text, quote }: { text: string; quote: string }) {
     at = source.indexOf(squash(quote));
     length = squash(quote).length;
   }
-  if (at < 0) return <>{text} <span className="block text-red-800">The quoted words are not in this source.</span></>;
-  return <>{source.slice(0, at)}<mark className="bg-yellow-200">{source.slice(at, at + length)}</mark>{source.slice(at + length)}</>;
+  if (at < 0) return <>{text} <span className="error lec-block">The quoted words are not in this source.</span></>;
+  return <>{source.slice(0, at)}<mark className="lec-mark">{source.slice(at, at + length)}</mark>{source.slice(at + length)}</>;
 }
 
 function FactView({ fact }: { fact: Fact }) {
@@ -176,20 +176,20 @@ function FactView({ fact }: { fact: Fact }) {
       return (
         <div>
           <p>{fact.data.statement}</p>
-          <p className="text-sm">Answer: <strong>{fact.data.is_true ? "True" : "False"}</strong>. {fact.data.explanation}</p>
+          <p className="note">Answer: <strong>{fact.data.is_true ? "True" : "False"}</strong>. {fact.data.explanation}</p>
         </div>
       );
     case "process":
       return (
         <div>
-          <p className="font-semibold">{fact.data.title}</p>
-          <ol className="list-decimal pl-5">{fact.data.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+          <p className="lec-strong">{fact.data.title}</p>
+          <ol className="lec-numbered">{fact.data.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
         </div>
       );
     case "category":
       return (
         <div>
-          <p className="font-semibold">{fact.data.title}</p>
+          <p className="lec-strong">{fact.data.title}</p>
           <ul>{fact.data.categories.map((c) => <li key={c.name}>{c.name}: {c.members.join(", ")}</li>)}</ul>
         </div>
       );
@@ -211,47 +211,47 @@ function FactEditor({ fact, busy, onSave, onCancel }: {
   }
 
   return (
-    <div className="space-y-2">
+    <div>
       {fact.type === "definition" && (
         <>
-          <label className="block">Term<input id={`${fact.id}-term`} className={field} value={draft.term} onChange={set("term")} /></label>
-          <label className="block">Meaning<textarea id={`${fact.id}-meaning`} className={field} value={draft.meaning} onChange={set("meaning")} /></label>
+          <label className="field">Term<input id={`${fact.id}-term`} className={field} value={draft.term} onChange={set("term")} /></label>
+          <label className="field">Meaning<textarea id={`${fact.id}-meaning`} className={field} value={draft.meaning} onChange={set("meaning")} /></label>
         </>
       )}
       {fact.type === "claim" && (
         <>
-          <label className="block">Statement<textarea id={`${fact.id}-statement`} className={field} value={draft.statement} onChange={set("statement")} /></label>
-          <label className="block">Answer
+          <label className="field">Statement<textarea id={`${fact.id}-statement`} className={field} value={draft.statement} onChange={set("statement")} /></label>
+          <label className="field">Answer
             <select id={`${fact.id}-answer`} className={field} value={draft.is_true} onChange={set("is_true")}>
               <option value="true">True</option>
               <option value="false">False</option>
             </select>
           </label>
-          <label className="block">Explanation<textarea id={`${fact.id}-explanation`} className={field} value={draft.explanation} onChange={set("explanation")} /></label>
+          <label className="field">Explanation<textarea id={`${fact.id}-explanation`} className={field} value={draft.explanation} onChange={set("explanation")} /></label>
         </>
       )}
       {fact.type === "process" && (
         <>
-          <label className="block">Title<input id={`${fact.id}-title`} className={field} value={draft.title} onChange={set("title")} /></label>
-          <label className="block">Steps, one per line, in order
+          <label className="field">Title<input id={`${fact.id}-title`} className={field} value={draft.title} onChange={set("title")} /></label>
+          <label className="field">Steps, one per line, in order
             <textarea id={`${fact.id}-steps`} className={field} rows={5} value={draft.steps} onChange={set("steps")} />
           </label>
         </>
       )}
       {fact.type === "category" && (
         <>
-          <label className="block">Title<input id={`${fact.id}-title`} className={field} value={draft.title} onChange={set("title")} /></label>
-          <label className="block">One group per line, written as "Group: member, member"
+          <label className="field">Title<input id={`${fact.id}-title`} className={field} value={draft.title} onChange={set("title")} /></label>
+          <label className="field">One group per line, written as "Group: member, member"
             <textarea id={`${fact.id}-groups`} className={field} rows={4} value={draft.groups} onChange={set("groups")} />
           </label>
         </>
       )}
-      {problem && <p role="alert" className="text-red-700">{problem}</p>}
-      <div className="flex gap-2">
-        <button className="rounded bg-green-800 px-3 py-1 text-white disabled:opacity-40" disabled={busy} onClick={save}>
+      {problem && <p role="alert" className="error">{problem}</p>}
+      <div className="links lec-actions">
+        <button className="focus-ring" disabled={busy} onClick={save}>
           Save and approve
         </button>
-        <button className="rounded border border-gray-500 px-3 py-1" onClick={onCancel}>Cancel</button>
+        <button className="focus-ring" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   );

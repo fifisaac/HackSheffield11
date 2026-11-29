@@ -44,7 +44,7 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
     if (focusTarget !== "next" || done) setFocusTarget(null);
   }, [focusTarget, index, done]);
 
-  if (game.items.length === 0) return <p className="text-sm text-slate-500">{empty}</p>;
+  if (game.items.length === 0) return <p className="empty-note">{empty}</p>;
 
   const score = game.items.filter((i) => results.get(i.id)?.result.correct).length;
 
@@ -69,13 +69,13 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-xs font-medium text-slate-500">
+      <div className="quiz-top">
+        <p className="quiz-count">
           {index + 1} of {game.items.length}
         </p>
         <Dots items={game.items} results={results} current={index} />
       </div>
-      <div ref={itemRef} tabIndex={-1} className="outline-none">
+      <div ref={itemRef} tabIndex={-1} className="no-outline">
         <Question
           key={item.id}
           item={item}
@@ -92,8 +92,8 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
         />
       </div>
       {done && (
-        <div className="mt-4 flex items-center justify-between">
-          <button type="button" onClick={() => go(index - 1)} disabled={index === 0} className={`${quietButton} disabled:invisible`}>
+        <div className="quiz-nav">
+          <button type="button" onClick={() => go(index - 1)} disabled={index === 0} className={`${quietButton} quiz-back`}>
             ← Back
           </button>
           <button ref={nextRef} type="button" onClick={() => go(index + 1)} className={primaryButton}>
@@ -108,12 +108,12 @@ export default function ChoiceQuiz({ game, progress, onAnswer, empty, fallbackOp
 /** One dot per question. Decoration only: "2 of 5" beside it says the same in words. */
 function Dots({ items, results, current }: { items: Item[]; results: Map<string, ItemProgress>; current: number }) {
   return (
-    <ol aria-hidden className="flex flex-wrap justify-end gap-1">
+    <ol aria-hidden className="dots">
       {items.map((it, i) => {
         const r = results.get(it.id)?.result;
         // Right is a filled dot, wrong a hollow ring, so the shape differs as well as the colour.
-        const look = r ? (r.correct ? "bg-emerald-500" : "bg-white ring-[1.5px] ring-inset ring-rose-400") : "bg-slate-200";
-        return <li key={it.id} className={`h-1.5 rounded-full ${look} ${i === current ? "w-4" : "w-1.5"}`} />;
+        const look = r ? (r.correct ? "dot-right" : "dot-wrong") : "";
+        return <li key={it.id} className={`dot ${look} ${i === current ? "dot-here" : ""}`} />;
       })}
     </ol>
   );
@@ -163,8 +163,8 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
 
   return (
     <fieldset ref={fieldsetRef}>
-      <legend className="mb-3 text-base font-medium leading-snug text-slate-900">{item.prompt}</legend>
-      <div className="grid grid-cols-2 gap-2">
+      <legend className="question">{item.prompt}</legend>
+      <div className="options">
         {options.map((option) => {
           const state: ChoiceState = !finished
             ? "open"
@@ -181,7 +181,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
               onClick={() => choose(option.id)}
               disabled={finished || sending !== null}
               aria-pressed={chosen === option.id}
-              className={`${choiceClass(state, sending === option.id)} flex items-center justify-between gap-2`}
+              className={`${choiceClass(state, sending === option.id)} option`}
             >
               <span>{option.text}</span>
               {state === "answer" && <span aria-hidden>✓</span>}
@@ -193,7 +193,7 @@ function Question({ item, options, chosen, result, revealText, answerLabel, onAn
         })}
       </div>
 
-      {error && <p className="mt-2 text-sm text-rose-700">That answer did not send. Try again.</p>}
+      {error && <p className="send-error">That answer did not send. Try again.</p>}
 
       <div role="status">
         {finished && (
