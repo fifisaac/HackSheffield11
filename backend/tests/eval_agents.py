@@ -156,6 +156,10 @@ def gives_away(clue: str, answer: str, term: str) -> bool:
     return any(c.startswith(s) for s in stems for c in words(clue))
 
 
+def length(text: str) -> int:
+    return sum(any(ch.isalnum() for ch in w) for w in text.split())
+
+
 def measure_targets(slides, facts, games) -> dict:
     by_id = {f.id: f for f in facts}
     text = {str(s.number): set(words(s.text)) for s in slides}
@@ -172,15 +176,15 @@ def measure_targets(slides, facts, games) -> dict:
             if gives_away(re.sub(r"\([\d, ]+\)$", "", i.prompt), answer.response, term):
                 leaks.append(f"{term}: {i.prompt}")
     odd = [i for g in of("odd_one_out") for i in g.items]
-    long_options = sorted({o.text for i in odd for o in i.options if len(o.text.split()) > 4})
-    long_steps = [i.prompt for g in of("sequence") for i in g.items if len(i.prompt.split()) > 12]
+    long_options = sorted({o.text for i in odd for o in i.options if length(o.text) > 4})
+    long_steps = [i.prompt for g in of("sequence") for i in g.items if length(i.prompt) > 12]
     tf = [g.key[i.id].response for g in of("true_false") for i in g.items]
     dups = [(a, b) for n, a in enumerate(facts) for b in facts[n + 1:] if same_fact(a, b)]
     wrong = [f"slide {f.source.ref}: {f.data.title}" for f in facts
              if f.type in ("process", "category") and f.source.kind == "slide"
              and not set(words(f.data.title)) - FILLER <= text.get(f.source.ref, set())]
     short_groups = sum(
-        len({t for t in c.members if len(t.split()) <= 4}) >= 3
+        len({t for t in c.members if length(t) <= 4}) >= 3
         for f in facts if f.type == "category" for c in f.data.categories)
     return {
         "numbers": {

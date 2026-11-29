@@ -20,6 +20,7 @@ import httpx
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.agents import llm
+from app.games import dedupe
 from models import Fact, Slide
 
 log = logging.getLogger(__name__)
@@ -200,23 +201,30 @@ async def _call_model(prompt: str) -> str:
 
 # ---------- Turning model output into Facts ----------
 
-def _title(raw: _RawFact) -> str | None:
-    """Models often leave out a process or category title. The quote is then usually the
-    slide heading, so its first line stands in rather than the fact being dropped."""
-    if raw.title and raw.title.strip():
-        return raw.title
-    first = " ".join(raw.quote.strip().split("\n")[0].split()).rstrip(":")
-    return first[:80] or None
+_SMALL_WORDS = {"a", "an", "and", "the", "of", "in", "on", "to", "for", "vs", "versus", "is", "are", "it", "their", "with"}
+
+
+def _fix_title(raw: _RawFact, slide: Slide) -> _RawFact:
+    """A process or category keeps the model's title only if its words are all on that slide;
+    otherwise (or with none) the slide heading, its first line, is the title. Models otherwise
+    borrow a title from a neighbouring slide."""
+    if raw.type not in ("process", "category"):
+        return raw
+    title = " ".join((raw.title or "").split())
+    named = set(dedupe.words(title)) - _SMALL_WORDS
+    if not named or not named <= set(dedupe.words(slide.text)):
+        title = " ".join(slide.text.strip().split("\n")[0].split()).rstrip(" :.\u2026")[:80]
+    return raw.model_copy(update={"title": title})
 
 
 def _data(raw: _RawFact) -> dict:
     if raw.type == "definition":
         return {"term": raw.term, "meaning": raw.meaning}
     if raw.type == "process":
-        return {"title": _title(raw), "steps": raw.steps}
+        return {"title": raw.title, "steps": raw.steps}
     if raw.type == "category":
         groups = [g.model_dump() for g in raw.categories or []]
-        return {"title": _title(raw), "categories": groups}
+        return {"title": raw.title, "categories": groups}
     return {"statement": raw.statement, "is_true": raw.is_true, "explanation": raw.explanation}
 
 
@@ -331,15 +339,27 @@ async def extract_facts(lecture_id: str, slides: list[Slide]) -> list[Fact]:
     facts: list[Fact] = []
     seen: set[tuple] = set()
     _collect([r for batch in results for r in batch or []], lecture_id, by_number, facts, seen)
+    facts = _merge_repeats(facts, by_number)
 
     need = shortfall(facts, by_number)
     if need:
         log.info("extractor: short for the games, asking once more for %s", need)
         extra = await _top_up(slides, facts, need)
         _collect(extra, lecture_id, by_number, facts, seen)
+        facts = _merge_repeats(facts, by_number)
         facts.sort(key=lambda f: int(f.source.ref))
-        facts = [f.model_copy(update={"id": f"{lecture_id}_f{i}"}) for i, f in enumerate(facts, 1)]
-    return facts
+    return [f.model_copy(update={"id": f"{lecture_id}_f{i}"}) for i, f in enumerate(facts, 1)]
+
+
+def _merge_repeats(facts: list[Fact], by_number: dict[int, Slide]) -> list[Fact]:
+    """Facts are not reviewed yet, so the one kept is the one likeliest to pass: its quote is on
+    its slide, then it says the most."""
+
+    def rank(f: Fact) -> tuple:
+        slide = by_number.get(int(f.source.ref))
+        return (slide is not None and f.source.quote in slide.text, dedupe.size(f))
+
+    return dedupe.merge(facts, rank)
 
 
 def _collect(raws: list[_RawFact], lecture_id: str, by_number: dict[int, Slide],
@@ -349,6 +369,7 @@ def _collect(raws: list[_RawFact], lecture_id: str, by_number: dict[int, Slide],
         if raw.slide not in by_number:
             log.info("extractor: dropped fact naming unknown slide %s", raw.slide)
             continue
+        raw = _fix_title(raw, by_number[raw.slide])
         key = _key(raw)
         if key in seen:
             continue

@@ -4,7 +4,7 @@ import asyncio
 
 import models as m
 from app import db
-from app.games import builders, router, validate
+from app.games import builders, dedupe, router, validate
 
 
 def _log(lecture_id: str, agent: str, message: str) -> None:
@@ -18,6 +18,15 @@ async def build_games(lecture_id: str, facts: list[m.Fact]) -> list[m.Game]:
     """Turns approved facts into checked games. The pipeline passes approved facts only.
     The router picks the games, the builders run in parallel, and every game is checked before it is kept.
     Every decision, skip and failure goes in the lecture's log."""
+    unique = dedupe.merge(facts, dedupe.best_reviewed)
+    if len(unique) < len(facts):
+        _log(lecture_id, "router", f"Left out {len(facts) - len(unique)} near-duplicate facts")
+    facts = unique
+    for fact in facts:
+        long = router.long_parts(fact)
+        if long:
+            _log(lecture_id, "builder", f"Flagged “{fact.data.title}”: {len(long)} too long to read at a glance, "
+                                        f"e.g. “{long[0]}”")
     plan = router.route(facts)
     if plan.build:
         _log(lecture_id, "router", "Building " + ", ".join(LABELS[g] for g in plan.build))
