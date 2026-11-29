@@ -25,7 +25,7 @@ export default function RevisitList({ facts, results }: { facts: Fact[]; results
 
   return (
     <section aria-labelledby="revisit">
-      <h2 id="revisit">Open next lecture with these</h2>
+      <h2 id="revisit" className="text-lg font-semibold">Open next lecture with these</h2>
       <pre className="whitespace-pre-wrap">{text}</pre>
       <button
         type="button"
