@@ -170,6 +170,22 @@ s = one(H.say(213, "Which brings us neatly onto the next part of the port story.
 assert s.reason == "moment" and "slide_covered" in s.signals
 print("OK  topic end without a pause -> holds 8 s for one, then suggests instead of auto")
 
+# 11b. Demo pace: a recording streams the next words at once, so no pause is seen. After the 8 s
+#      hold, the finished topic still sends the auto poll instead of a card.
+HD = Lecture(); HD.t.set_pace("demo")
+assert HD.cover_slide1(30) == []                                           # 44: slide covered, holding
+HD.at(46).t.on_partial("And the data link layer handles")                  # still talking: no pause
+assert HD.tick(48) == []
+HD.say(50, "And the data link layer handles frames between neighbours.")  # within the hold: wait
+HD.at(51).t.on_partial("Which brings us onto")
+got = HD.say(53, "Which brings us neatly onto the next part of the port story.")  # hold over, still no pause
+assert len(got) == 1 and isinstance(got[0], AutoPoll) and "slide_covered" in got[0].signals, got
+N2 = Lecture()                                                             # normal pace: a card, as before
+N2.t.set_pace("normal"); N2.cover_slide1(190)
+N2.say(200, "And the data link layer handles frames between neighbours.")
+assert isinstance(N2.say(213, "Which brings us neatly onto the next part of the port story.")[0], PollSuggestion)
+print("OK  demo pace: topic end without a pause -> auto poll after the 8 s hold")
+
 # 12. Late LLM coverage counts: facts the word match missed are added, and its off-topic verdict wins
 from models import Coverage
 G = Lecture()
@@ -263,6 +279,18 @@ assert T.slide(195, 3) == []                               # a new topic: hold f
 auto = one(T.tick(199), AutoPoll)
 assert "topic_change" in auto.signals and auto.question.fact_id == "f1", auto
 print("OK  topics: a new topic + pause sends an auto poll; a slide change inside a topic only suggests")
+
+# 18. A new lecture session: every question may be asked again, stopped ones too
+NS = Lecture()
+q1, _ = NS.at(5).t.ask_now(); NS.t.closed(q1.id, 0, 0, 0)
+NS.t.stop(q1.id)
+assert q1.id in NS.t.stopped and q1.fact_id in NS.t.asked_facts
+NS.t.new_session()
+assert not NS.t.asked and not NS.t.asked_facts and not NS.t.stopped and not NS.t.covered
+assert NS.t._usable(NS.t.questions[q1.id]), "a stopped question is usable in a new session"
+q2, _ = NS.at(10).t.ask_now()
+assert q2.id == q1.id, "the same best question can be asked again in a new session"
+print("OK  new session: asked and stopped questions are usable again")
 
 for s in list(L.t.suggested.values()) + list(S.t.suggested.values()):
     PollSuggestion.model_validate(s.model_dump())

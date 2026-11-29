@@ -36,8 +36,13 @@ class Session:
         self.lecture_id = lecture_id
         self.timing = Timing(lecture_id, usable_questions(lecture_id, facts), facts, clock=clock,
                              mode=db.get_live_settings(lecture_id).mode, slides=db.get_slides(lecture_id))
-        # Questions already polled in this lecture (for example before a restart) are never asked again.
-        self.timing.restore([p.question_id for p in db.get_polls(lecture_id)])
+        # Questions already polled in this session (for example before a server restart) are never
+        # asked again in it. A new session (new join code, or after End lecture) starts afresh.
+        row = db.latest_join_session(lecture_id)
+        since = row["started_at"] if row is not None and row["ended_at"] is None else ""
+        if row is not None and row["ended_at"] is not None:
+            since = "9999"  # the lecture was ended: nothing from it counts as asked any more
+        self.timing.restore([p.question_id for p in db.get_polls(lecture_id) if p.sent_at >= since])
         self.sockets: set = set()  # open live sockets (WebSocket) for this lecture
         self.sent_alerts: set[str] = set()  # poll ids whose alert, or summary, the screens have
         self.sent_summaries: set[str] = set()
@@ -62,6 +67,15 @@ def session(lecture_id: str) -> Session:
     if lecture_id not in _sessions:
         _sessions[lecture_id] = Session(lecture_id)
     return _sessions[lecture_id]
+
+
+def new_session(lecture_id: str) -> None:
+    """A new lecture session or End lecture: every question of the lecture may be asked again
+    (stopped ones too). The open live screens keep their connection."""
+    for q in db.get_questions(lecture_id):
+        if q.stopped:
+            db.update_question(q.model_copy(update={"stopped": False}))
+    session(lecture_id).timing.new_session()
 
 
 def reset(lecture_id: str) -> None:
