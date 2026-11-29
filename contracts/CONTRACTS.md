@@ -127,6 +127,7 @@ The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in 
 | `POST /api/lectures/{id}/end` | lecturer | | `JoinSession` (ended) |
 | `POST /api/join/{code}` | anyone | | `JoinOut`, sets the guest's cookie (404 unknown, 403 joins closed, 410 ended) |
 | `GET /api/student/lectures/{id}/status` | student | | `StudentLecture` |
+| `GET /api/student/lectures/{id}/slips` | student | | `Slip[]`: your own finished items you missed first time |
 | `GET /api/student/lectures/{id}/recap` | student | | `PollRecap[]`: only your own answered polls |
 
 ## Working agreements

@@ -467,6 +467,17 @@ class StudentLecture(Model):
     ended: bool  # the lecturer ended the lecture
 
 
+class Slip(Model):
+    """A finished item this student missed on the first try, to test themselves on again."""
+
+    game_id: str
+    item_id: str
+    prompt: str
+    answer: str  # in words; only sent once the item is finished
+    explanation: str
+    source: Source | None = None
+
+
 class PollRecap(Model):
     """One poll this student answered, for their own recap. Never about other students."""
 
