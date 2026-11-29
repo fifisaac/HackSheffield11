@@ -53,17 +53,21 @@ Return facts of these types:
   not contain the term or any form of its words.
 - process (put in order): only where the order really matters, such as the stages
   of something or what happens first, next and last. At least 3 steps. Each step is
-  a short action of at most 10 words, e.g. "Push a new scope on entering a block";
-  rewrite long bullets that short, keeping their meaning (the quote keeps the
+  a short action of at most 8 words, e.g. "Push a new scope on block entry"; drop
+  "when", "every time" and examples, and keep the meaning (the quote keeps the
   slide's words). Not for a list whose order does not matter.
 - category (odd one out: three members of one group and one of another). At least
   2 groups, and at least one group with 3 or more members. Members are short names
   of things, 1 to 4 words, e.g. "Compile time", "Python", "Heap". Look for every
   grouping the slides make: kinds of something, things a slide contrasts, and what a
-  table says about each thing it compares. From a table, a group is one thing (a row
-  or column heading, e.g. "Stack") and its members are the short items in its cells,
-  split where a cell lists several ("Function call / Block entry" gives "Function
-  call" and "Block entry"). Never use a whole sentence or a long cell as a member.
+  table says about each thing it compares. All groups of one category hold the same
+  kind of member, so the odd one cannot be spotted by its kind alone: e.g. groups
+  "Stack" and "Heap", each listing its allocation triggers, never a group of region
+  names against a group of triggers. From a table, a group is one thing (a row or
+  column heading) and its members are the short items in its cells. Split a cell
+  only where it lists separate items with "/" or ";" ("Function call / Block entry"
+  gives "Function call" and "Block entry"); never split a phrase at its commas.
+  Never use a whole sentence or a long cell as a member.
 - claim (true or false): a statement a student marks true or false, with a short
   explanation. Write one or two for each slide that teaches something, about a third
   of them false. A false claim changes one detail of what the slide says, so the
@@ -440,7 +444,7 @@ _ASK = {
     "claim": "more claims, some true and some false",
     "category": "more categories with one group of 3 or more members and at least one other group; "
                 "members are short names of 1 to 4 words, never whole sentences",
-    "process": "more processes with at least 3 ordered steps, each step at most 10 words",
+    "process": "more processes with at least 3 ordered steps, each step at most 8 words",
 }
 
 

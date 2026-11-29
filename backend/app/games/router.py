@@ -66,6 +66,40 @@ def _distinct(a: list[str], b: list[str]) -> bool:
     return not any(p in q or q in p for p in x for q in y)
 
 
+def _topics(categories: list[m.CategoryFact]) -> list[list[m.CategoryFact]]:
+    """Categories split into topics (same slide or same title, and anything linked through those).
+    Only topics of two or more facts: a lone category is already covered by odd_groups."""
+    clusters: list[list[m.CategoryFact]] = []
+    for f in categories:
+        linked = [c for c in clusters if any(_same_topic(f, g) for g in c)]
+        clusters = [c for c in clusters if c not in linked] + [[x for c in linked for x in c] + [f]]
+    return [c for c in clusters if len(c) > 1]
+
+
+def _merge_groups(cluster: list[m.CategoryFact]) -> list[tuple[m.CategoryFact, str, list[str]]]:
+    """Groups of one name pooled across a topic's facts, e.g. "Stack" with its allocation triggers
+    from one fact and its deallocation triggers from another. "Static" and "Static / Text" are one
+    group under two names. Each pooled group keeps the first fact it came from."""
+    merged: list[tuple[m.CategoryFact, str, set[str], list[str]]] = []
+    for f in cluster:
+        for c in f.data.categories:
+            key = set(words(c.name))
+            for n, (fact, name, k, members) in enumerate(merged):
+                if key and k and (key <= k or k <= key):
+                    merged[n] = (fact, name, k | key, list(dict.fromkeys(members + c.members)))
+                    break
+            else:
+                merged.append((f, c.name, key, list(dict.fromkeys(c.members))))
+    return [(fact, name, _shortest(members)) for fact, name, _, members in merged]
+
+
+def _shortest(members: list[str]) -> list[str]:
+    """Drops a member that contains another ("Program startup / Load time" when "Load time" is
+    there too, "Manual (free)" when "Manual" is), so no question shows one item twice."""
+    padded = [f" {' '.join(words(t))} " for t in members]
+    return [t for t, p in zip(members, padded) if not any(q != p and q in p for q in padded)]
+
+
 def odd_pairings(facts: list[m.Fact]) -> list[Pairing]:
     """Everywhere an odd one out question can come from: two groups of one category, two groups of
     different categories on the same topic (same slide or title), or the steps of two processes.
@@ -73,23 +107,15 @@ def odd_pairings(facts: list[m.Fact]) -> list[Pairing]:
     categories = [f for f in facts if f.type == "category"]
     out: list[Pairing] = [(f, *p) for f in categories for p in odd_groups(f)]
 
-    for a in categories:
-        for b in categories:
-            if a is b or not _same_topic(a, b):
+    for cluster in _topics(categories):
+        merged = _merge_groups(cluster)
+        for fact, name, members in merged:
+            if len(members) < MIN_GROUP:
                 continue
-            for group in a.data.categories:
-                members = list(dict.fromkeys(group.members))
-                name = set(words(group.name))
-                for other in b.data.categories:
-                    # "Static" and "Static / Text" are one group under two names: never against each other
-                    others = set(words(other.name))
-                    if len(members) < MIN_GROUP or name <= others or others <= name:
-                        continue
-                    like = [t for c in a.data.categories + b.data.categories
-                            if set(words(c.name)) <= name or name <= set(words(c.name)) for t in c.members]
-                    odd = [t for t in other.members if _distinct([t], like)]
-                    if odd:
-                        out.append((a, group.name, members, other.name, odd))
+            for _, other, others in merged:
+                odd = [t for t in others if other != name and _distinct([t], members)]
+                if odd:
+                    out.append((fact, name, members, other, odd))
 
     processes = [f for f in facts if f.type == "process"]
     for a in processes:
