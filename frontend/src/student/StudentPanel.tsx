@@ -9,6 +9,7 @@ import { focusRing, quietButton } from "../games/ui";
 import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
 import { useSession } from "../shared/session";
 import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
+import LivePoll from "./LivePoll";
 import LoadError from "./LoadError";
 
 const LABELS: Record<GameType, string> = {
@@ -51,7 +52,8 @@ export default function StudentPanel() {
   const [title, setTitle] = useState("");
   const [games, setGames] = useState<StudentGame[] | null>(null);
   const [sample, setSample] = useState(false);
-  const key = pauseKey(useSession().check?.user?.id ?? "guest");
+  const who = useSession().check?.user?.id ?? "guest";
+  const key = pauseKey(who);
   const [paused, setPaused] = useState(() => readPaused(key));
   const [open, setOpen] = useState<StudentGame | null>(null);
   // Keyboard focus follows the student into a game and back to the list.
@@ -199,8 +201,11 @@ export default function StudentPanel() {
       </header>
 
       {paused && (
-        <p className="px-4 py-4 text-center text-xs text-slate-500">Paused. Nothing will change until you resume.</p>
+        <p className="px-4 py-4 text-center text-xs text-slate-500">Paused. Nothing will change until you resume. Questions from your lecturer still appear.</p>
       )}
+      {/* Live questions show even while paused: the lecturer is asking. Only once we know whether
+          the server is there, so sample mode gets the sample poll and real mode never does. */}
+      {games !== null && <LivePoll lectureId={lectureId} sample={sample} who={who} />}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
       <div className="p-4" hidden={paused}>
         {sample && (
