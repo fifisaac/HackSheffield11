@@ -111,7 +111,7 @@ Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mo
 
 ## Joining by QR code
 
-The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in a QR code built from `PUBLIC_URL`) lets students join **that one lecture** as anonymous guests: no name, email, username or password (`User.lecture_id` is set, `display_name` is empty).
+The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in a QR code built from `PUBLIC_URL`, or this laptop's current network address when that is unset or no longer this laptop's) lets students join **that one lecture** as anonymous guests: no name, email, username or password (`User.lecture_id` is set, `display_name` is empty).
 
 - A guest sees no lecture list and can use only their own lecture (anything else is a 404), even if no game is released.
 - Scanning again on the same browser returns the same guest, so nobody is counted twice. Guests survive a server restart.

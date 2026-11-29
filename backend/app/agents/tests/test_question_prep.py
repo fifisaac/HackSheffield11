@@ -78,11 +78,12 @@ print("OK  code check flags an unsupported meaning, a false 'true' claim and a t
 
 # 5. AI clarity review: all clear -> pass; unclear -> borderline with reason; AI down -> all borderline
 calls = []
-def fake_review(unclear=()):
+def fake_review(unclear=(), mismatch=()):
     async def complete_json(system, prompt, name, schema):
         calls.append(prompt)
         ids = [m for m in __import__("re").findall(r'<question id="([^"]+)">', prompt)]
         return json.dumps({"reviews": [{"id": i, "clear": i not in unclear, "one_correct": True,
+                                        "matches_slide": i not in mismatch,
                                         "reason": "Two options could fit" if i in unclear else ""} for i in ids]})
     return complete_json
 llm.complete_json = fake_review(unclear={qs[0].id})
@@ -100,4 +101,17 @@ llm.complete_json = fake_review()
 flagged_done = asyncio.run(prepare_questions("l", not_approved))
 assert flagged_done and all(q.fact_id != "f9" for q in flagged_done)
 print("OK  AI down -> every question borderline; a flagged fact nobody approved gets no question")
+
+# A definition reworded away from the slide: code flags the wording gap; the AI may confirm it
+reworded = [f.model_copy(update={"data": f.data.model_copy(update={"meaning": "the numeric label that tells the host which program receives incoming traffic"})})
+            if f.type == "definition" and f.data.term == "Port" else f for f in facts]
+gap = [q for q in build_questions("l", reworded) if any("not clearly in the slide quote" in r for r in q.check.reasons)]
+assert gap, "the code check still flags the rewording"
+calls.clear(); llm.complete_json = fake_review()
+confirmed = [q for q in asyncio.run(review_questions(gap, reworded))]
+assert all(q.check.verdict == "pass" and q.check.reasons == [] for q in confirmed), [q.check for q in confirmed]
+llm.complete_json = fake_review(mismatch={q.id for q in gap})
+refused = asyncio.run(review_questions(gap, reworded))
+assert all(q.check.verdict == "borderline" and any("does not match the slide" in r for r in q.check.reasons) for q in refused)
+print(f"OK  reworded definition: AI confirms -> pass; AI cannot confirm -> borderline ({len(gap)} questions)")
 print("ALL PASSED")

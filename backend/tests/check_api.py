@@ -828,10 +828,19 @@ os.environ.pop("SAMPLE_AGENTS")
 print("live check-in rules ok")
 
 # ---------- Joining by QR code: anonymous guests tied to one lecture ----------
-os.environ["PUBLIC_URL"] = "http://192.168.1.5:5173/"
+from app.routes import live as live_routes
+real_lan = live_routes.lan_address
+live_routes.lan_address = lambda: "192.168.0.108"  # this laptop's address now
+os.environ["PUBLIC_URL"] = "http://192.168.1.5:5173/"  # set on another Wi-Fi: stale
+assert live_routes.public_base() == "http://192.168.0.108:5173", "a stale local address is replaced"
+os.environ["PUBLIC_URL"] = "https://lecture.example.com/"
+assert live_routes.public_base() == "https://lecture.example.com", "a real name is kept"
+os.environ.pop("PUBLIC_URL")
+assert live_routes.public_base() == "http://192.168.0.108:5173", "not set: this machine's address"
+os.environ["PUBLIC_URL"] = "http://192.168.0.108:5173/"
 assert check(LV + "/session", None).json() is None, "no session started yet"
 js = check(LV + "/start_session", m.JoinSession, "post").json()
-assert js["join_url"] == f"http://192.168.1.5:5173/join/{js['code']}" and js["joins_open"] and not js["ended"] and js["joined"] == 0, js
+assert js["join_url"] == f"http://192.168.0.108:5173/join/{js['code']}" and js["joins_open"] and not js["ended"] and js["joined"] == 0, js
 assert len(js["code"]) == 8 and not set(js["code"]) & set("01OIL"), js["code"]
 assert check(LV + "/start_session", m.JoinSession, "post").json()["code"] == js["code"], "one code while it runs"
 check(LV + "/start_session", None, "post", 404, c=lec2)
@@ -888,6 +897,7 @@ assert js2["code"] != js["code"] and not js2["ended"] and js2["joined"] == 0
 check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
 assert not check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=stu).json()["ended"]
 os.environ.pop("PUBLIC_URL")
+live_routes.lan_address = real_lan
 print("QR join ok")
 
 # ---------- Live socket (B8 part 2): scripted speech, fake clock, no microphone or AI ----------

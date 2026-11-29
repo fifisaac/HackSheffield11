@@ -56,6 +56,7 @@ ARMED = 20.0  # how long a signal stays usable
 SUGGESTION_EXPIRES = 30.0
 POLL_OPEN_MAX = 120.0  # if B never reports a close, a poll stops blocking after this
 ALTERNATIVES = 3
+QUIET_FACTOR = 2.0  # a bare pause suggests only after this many poll gaps without a poll
 REACH_AHEAD = 6  # questions may come from up to this many slides past the one on screen (following can lag)
 LOW_CORRECT = 60.0  # percent; below this a result is weak
 CONFUSED = 20.0  # percent pressing Still confused; at or above this a result is weak
@@ -498,6 +499,13 @@ class Timing:
         if auto_ok and ended and "pause" not in signals and now - max(ended) < HOLD:
             return []
         if not can_suggest:
+            return []
+        # A bare pause (nothing finished, no signpost) is a weak moment: it only suggests after a
+        # long quiet spell, so clear moments, and topic changes for auto polls, are not crowded out.
+        # (A replay of Lecture 5 suggested at every pause and never reached an auto poll.)
+        bare = set(signals) <= {"pause"}
+        since = now - (self.last_poll if self.last_poll is not None else self.started)
+        if bare and since < QUIET_FACTOR * self.pace.gap:
             return []
 
         # 3. Medium moment (or strong, when auto is not possible): a spoken point first, then the best question.
