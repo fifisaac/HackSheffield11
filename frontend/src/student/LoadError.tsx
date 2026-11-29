@@ -13,5 +13,9 @@ export default function LoadError({ error }: { error: unknown }) {
       </p>
     );
   }
+  if (error instanceof Error && error.message.startsWith("410 ")) {
+    // The lecturer ended the lecture: games and questions are closed; the page shows the recap.
+    return <p className="note">This lecture has ended. Thanks for taking part!</p>;
+  }
   return <p className="note">Could not load this. Try again in a moment.</p>;
 }
