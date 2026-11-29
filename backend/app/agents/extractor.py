@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 from typing import Literal
 
 import httpx
@@ -313,9 +314,11 @@ _FOLD = {
     "‘": "'", "’": "'", "‚": "'", "′": "'", "`": "'",
     "“": '"', "”": '"', "„": '"', "″": '"',
     "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-",
-    "…": "...", "→": "->", " ": " ",
+    "…": "...", "→": "->",
+    "⇒": "=>", "↔": "<->", "⇔": "<=>", "≤": "<=", "≥": ">=", "≠": "!=", " ": " ",
 }
 _SKIP = set("•▪◦●■‣⁃")  # bullet marks models tend to drop
+_SKIP |= set("­​‌‍⁠﻿")  # soft hyphen and invisible characters from PDFs
 
 
 def _fold(text: str) -> tuple[str, list[int]]:
@@ -326,7 +329,8 @@ def _fold(text: str) -> tuple[str, list[int]]:
     for i, ch in enumerate(text):
         if ch.isspace() or ch in _SKIP:
             continue
-        for c in _FOLD.get(ch, ch).lower():
+        # NFKC: ligatures, subscripts, superscripts and maths letters become the plain characters
+        for c in unicodedata.normalize("NFKC", _FOLD.get(ch, ch)).lower():
             if not c.isspace():
                 out.append(c)
                 where.append(i)
