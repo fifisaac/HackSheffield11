@@ -1,0 +1,71 @@
+# Run from the repo root: .venv/bin/python backend/app/agents/tests/test_slide_follow.py  (no key, no model)
+# Following the talk: rules on hand-made guesses, then real sentences through the word matcher.
+import json, sys
+sys.path.insert(0, "backend")
+from pydantic import TypeAdapter
+from models import Coverage, Fact, Slide, TranscriptSegment
+from app.agents.coverage import LiveCoverage
+from app.agents.slide_follow import MANUAL_HOLD, SlideFollower
+
+def cov(slide, on_topic=True, facts=()):
+    return Coverage(lecture_id="l", segment_id="t", slide=slide, fact_ids=list(facts), on_topic=on_topic)
+
+# 1. Two sentences about the next slide move it; one does not
+F = SlideFollower(); F.manual(1, 0)
+assert F.on_coverage(cov(2), 1) is None
+assert F.on_coverage(cov(2), 2) == 2 and F.current == 2
+print("OK  two sentences about the next slide move it")
+
+# 2. Talk about the slide on screen outvotes the other slide; off-topic talk does not vote
+F = SlideFollower(); F.manual(1, 0)
+assert [F.on_coverage(cov(s), i) for i, s in enumerate([2, 1, 1, 2])] == [None, None, None, None]  # 2 votes vs 2
+assert F.on_coverage(cov(None, on_topic=False), 5) is None
+assert F.on_coverage(cov(2), 6) is None                       # window 1,1,2,2: a tie
+assert F.on_coverage(cov(2), 7) == 2                          # window 1,2,2,2: moves
+print("OK  the slide on screen holds while it has as many votes; off-topic talk does not vote")
+
+# 3. One stray sentence does not stop a move
+F = SlideFollower(); F.manual(1, 0)
+assert [F.on_coverage(cov(s), i) for i, s in enumerate([3, 7, 3])] == [None, None, 3]
+print("OK  a stray sentence in between does not stop the move")
+
+# 4. Going back, or far ahead, needs three votes
+F = SlideFollower(); F.manual(5, 0)
+assert F.on_coverage(cov(4), 1) is None and F.on_coverage(cov(4), 2) is None
+assert F.on_coverage(cov(4), 3) == 4
+assert F.on_coverage(cov(12), 4) is None and F.on_coverage(cov(12), 5) is None and F.on_coverage(cov(12), 6) == 12
+F = SlideFollower(); F.manual(3, 0)
+assert F.on_coverage(cov(1, facts=["f1"]), 1) is None and F.on_coverage(cov(1), 2) == 1   # a clear sentence + one more
+print("OK  going back or jumping far ahead needs 3 votes (a sentence covering a fact counts 2)")
+
+# 5. A manual change wins for 30 s; the first slide (page opening) holds nothing
+F = SlideFollower(); F.manual(1, 0)
+assert F.on_coverage(cov(2), 1) is None and F.on_coverage(cov(2), 2) == 2
+F.manual(5, 10)
+assert [F.on_coverage(cov(6), 11 + i) for i in range(3)] == [None, None, None]
+assert F.on_coverage(cov(6), 10 + MANUAL_HOLD) == 6
+print("OK  a manual change wins for 30 s")
+
+# 6. Real sentences through the word matcher, guessed without leaning to the slide on screen
+facts = TypeAdapter(list[Fact]).validate_python(json.load(open("contracts/samples/facts.json")))
+slides = TypeAdapter(list[Slide]).validate_python(json.load(open("contracts/samples/slides.json")))
+live = LiveCoverage("l", facts, slides, use_llm=False)
+seg = lambda i, t: TranscriptSegment(id=f"t{i}", start=i, end=i + 1, text=t)
+guess = lambda i, t: live.words.match("l", seg(i, t), None)
+
+F = SlideFollower(); F.manual(1, 0)
+said = ["A port is just a number that identifies which application on the host gets the data.",
+        "First the client sends a SYN, then the server replies with a SYN-ACK.",
+        "And then the client finishes the handshake with an ACK before any data flows."]
+assert [F.on_coverage(guess(i, t), i) for i, t in enumerate(said)] == [None, None, 2]
+print("OK  real sentences: once the handshake outvotes slide 1, it moves 1 -> 2")
+
+# 7. Skipping ahead in a recording: talk about UDP (slide 4) while slide 1 is on screen
+skip = ["UDP does not guarantee delivery of your data.",
+        "So UDP just sends the data without a handshake at all.",
+        "Whereas TCP delivers the bytes to the application in order."]
+F = SlideFollower(); F.manual(1, 0)
+moved = [F.on_coverage(guess(20 + i, t), 20 + i) for i, t in enumerate(skip)]
+assert 4 in moved, moved
+print(f"OK  skipping ahead: the talk about UDP moves slide 1 -> 4 ({moved})")
+print("ALL PASSED")

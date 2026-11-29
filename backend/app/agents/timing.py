@@ -17,6 +17,8 @@ How Person B uses it, one Timing per live lecture:
 
     timing = Timing(lecture_id, questions, facts)
     timing.set_mode(mode)
+    timing.set_pace("demo")                     # or "normal": the gaps below, or short ones for a rehearsal
+    timing.restore(asked_question_ids)          # after a restart: questions already polled in this lecture
     timing.on_partial(text)                     # words heard mid-sentence
     timing.on_segment(segment, coverage)        # instant word coverage (coverage.LiveCoverage.add)
     timing.on_coverage(coverage)                # the LLM's coverage, a few seconds later (.flush)
@@ -35,17 +37,19 @@ How Person B uses it, one Timing per live lecture:
 """
 
 import itertools
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from models import (CheckInQuestion, Coverage, Fact, MIN_SHOWN, PollDecision, PollMode, PollSuggestion, Signal,
-                    TranscriptSegment)
+                    Slide, TranscriptSegment)
 
 MIN_GAP = 300.0  # seconds between student polls (auto, suggested, Ask now all count)
 START_GAP = 180.0  # nothing in the first 3 minutes (Ask now still works)
 REJECT_GAP = 120.0  # no new suggestion for 2 minutes after one is rejected or ignored
+REJECT_COOLDOWN = 600.0  # a rejected or ignored question is not offered again for 10 minutes
 PAUSE = 3.0  # seconds of quiet that count as a pause
 HOLD = 8.0  # after a topic ends, wait this long for a pause before settling for a suggestion
 ARMED = 20.0  # how long a signal stays usable
@@ -61,6 +65,77 @@ SIGNPOSTS = (
     "next we'll", "next we will", "next up", "so that's", "so that is", "in short", "the key point",
 )
 _SIGNPOST = re.compile("|".join(re.escape(s) for s in SIGNPOSTS))
+
+
+
+@dataclass(frozen=True)
+class Pace:
+    """The waits that decide how often students are polled. "demo" is for rehearsals and the
+    hackathon demo, where a whole lecture lasts a few minutes."""
+
+    start: float  # nothing in the first part of the lecture (Ask now still works)
+    gap: float  # between student polls
+    reject: float  # no new suggestion for this long after one is rejected or ignored
+    cooldown: float  # a rejected or ignored question is not offered again for this long
+    pause: float = PAUSE  # seconds of quiet that count as a pause (a natural break in the talk)
+
+
+PACES = {
+    "normal": Pace(start=START_GAP, gap=MIN_GAP, reject=REJECT_GAP, cooldown=REJECT_COOLDOWN),
+    # A recorded lecturer rarely stops for 3 s, so a shorter quiet counts as a pause here.
+    "demo": Pace(start=20.0, gap=60.0, reject=30.0, cooldown=120.0, pause=1.5),
+}
+
+
+def default_pace() -> str:
+    """LIVE_PACE=demo in the environment starts every lecture at the demo pace."""
+    pace = os.environ.get("LIVE_PACE", "normal").strip().lower()
+    return pace if pace in PACES else "normal"
+
+
+# ---------- Topics, from the slide titles ----------
+# A lecture moves through topics, each a run of slides: "Garbage Collection Model 1: Reference
+# Counting", "The Fatal Flaw of Reference Counting", then "Garbage Collection Model 2: Mark-and-Sweep".
+# A slide starts a new topic when its title shares no meaningful word with the titles of the topic
+# so far. Titles such as "Example" or "Visualising ..." carry on the topic they follow.
+
+_TITLE_STOP = set("""a an and are as at be by can do does for from has have how in into is it its of on or our
+so that the their this to vs what when where which who why with your you we us not no all more most
+using use used model part section""".split())
+_CARRY_ON = {"example", "examples", "visualising", "visualizing", "continued", "cont", "demo", "illustration"}
+
+
+def _title(slide: Slide) -> str:
+    return next((line.strip() for line in slide.text.splitlines() if line.strip()), "")
+
+
+def _title_words(title: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z]+", title.lower()):
+        if len(w) < 3 or w in _TITLE_STOP:
+            continue
+        out.add(w[:-1] if w.endswith("s") and len(w) > 4 else w)  # "rules" ~ "rule"
+    return out
+
+
+COMMON_TITLES = 4  # a word in this many titles is the lecture's theme ("type", "memory"), not a topic
+
+
+def topic_starts(slides: list[Slide]) -> set[int]:
+    """Slide numbers that start a new topic (the first slide is not counted)."""
+    ordered = sorted(slides, key=lambda s: s.number)
+    titles = [_title_words(_title(s)) for s in ordered]
+    common = {w for w in set().union(*titles) if sum(w in t for t in titles) >= COMMON_TITLES} if titles else set()
+    starts: set[int] = set()
+    group: set[str] = set()
+    for s, all_words in zip(ordered, titles):
+        words = all_words - common - _CARRY_ON
+        carries_on = bool(all_words & _CARRY_ON) or len(words) == 0  # "Java example" carries on
+        if group and not carries_on and not (words & group):
+            starts.add(s.number)
+            group = set()
+        group |= words
+    return starts
 
 
 @dataclass
@@ -100,10 +175,16 @@ def _topic(fact: Fact | None, question: CheckInQuestion) -> str:
 
 class Timing:
     def __init__(self, lecture_id: str, questions: list[CheckInQuestion], facts: list[Fact],
-                 clock=time.monotonic, mode: PollMode = "auto_and_suggestions"):
+                 clock=time.monotonic, mode: PollMode = "auto_and_suggestions", pace: str | None = None,
+                 slides: list[Slide] | None = None):
         self.lecture_id = lecture_id
         self.clock = clock
         self.mode: PollMode = mode
+        self.pace_name = pace if pace in PACES else default_pace()
+        self.pace = PACES[self.pace_name]
+        # With slide titles, a change of topic is the strong moment for an auto poll, and a slide
+        # change inside a topic only gives a suggestion. Without them, every slide change counts.
+        self.topic_starts: set[int] | None = topic_starts(slides) if slides else None
         self.facts = {f.id: f for f in facts}
         self.questions: dict[str, CheckInQuestion] = {}
         self.by_fact: dict[str, list[CheckInQuestion]] = {}
@@ -137,7 +218,7 @@ class Timing:
         self.suggested: dict[str, PollSuggestion] = {}
         self.follow_ups: list[str] = []  # question ids to suggest after a weak result
         self.spoken: list[str] = []  # speech question ids from A8, waiting for a medium moment
-        self.rejected_q: set[str] = set()  # offered last next time
+        self.rejected_q: dict[str, float] = {}  # question id -> when it was last rejected or ignored
         self._ids = itertools.count(1)
 
     def _index(self, q: CheckInQuestion) -> None:
@@ -154,6 +235,20 @@ class Timing:
         self.mode = mode
         if mode == "off":
             self.waiting = None
+
+    def set_pace(self, pace: str) -> None:
+        """ "normal" or "demo" (see PACES). Anything else is ignored."""
+        if pace in PACES:
+            self.pace_name, self.pace = pace, PACES[pace]
+
+    def restore(self, asked_question_ids: list[str]) -> None:
+        """Questions already polled in this lecture, for example before a server restart: they are
+        never used again and their facts count as asked. Does not open or time anything."""
+        for qid in asked_question_ids:
+            q = self.questions.get(qid)
+            if q is not None:
+                self.asked.add(q.id)
+                self.asked_facts.add(q.fact_id)
 
     def add_question(self, q: CheckInQuestion) -> list:
         """A question prepared during class (A8). Speech questions wait for a medium moment."""
@@ -201,8 +296,13 @@ class Timing:
             return []
         before = self.current_slide
         self.previous_slide, self.current_slide = before, number
-        if before is not None and any(f in self.covered for f in self.slide_facts.get(before, set())):
+        taught = before is not None and any(f in self.covered for f in self.slide_facts.get(before, set()))
+        if taught:
             self._arm("slide_change", now)
+        # Moving forward into a new topic, after teaching something: the topic just finished.
+        if (taught and self.topic_starts is not None and number > before
+                and any(before < n <= number for n in self.topic_starts)):
+            self._arm("topic_change", now)
         return self._consider(now)
 
     def tick(self) -> list:
@@ -211,12 +311,12 @@ class Timing:
         if self.waiting is not None and now - self.waiting_since >= SUGGESTION_EXPIRES:
             s, self.waiting = self.waiting, None
             self.last_reject = now  # ignored counts like a soft reject: wait, and offer it last
-            self.rejected_q.add(s.question_id)
+            self.rejected_q[s.question_id] = now
             out.append(self._decision("expired", s.id, s.question_id, signals=list(s.signals)))
         if self.poll_open_since is not None and now - self.poll_open_since >= POLL_OPEN_MAX:
             self.poll_open_since = self.open_question = None
         if (self.last_speech is not None and not self.mid_sentence and self.last_on_topic
-                and now - self.last_speech >= PAUSE and self.paused_after != self.last_speech):
+                and now - self.last_speech >= self.pace.pause and self.paused_after != self.last_speech):
             self.paused_after = self.last_speech
             self._arm("pause", now)
         return out + self._consider(now)
@@ -241,7 +341,7 @@ class Timing:
             return None
         self.waiting = None
         self.last_reject = self.clock()
-        self.rejected_q.add(s.question_id)
+        self.rejected_q[s.question_id] = self.last_reject
         return self._decision("reject", s.id, s.question_id, signals=list(s.signals))
 
     def ask_now(self) -> tuple[CheckInQuestion | None, PollDecision | None]:
@@ -253,6 +353,8 @@ class Timing:
         pool = [q for q in self.questions.values() if q.source == "slide" and self._usable(q)]
         if not pool:
             return None, None
+        fresh = [q for q in pool if q.fact_id not in self.asked_facts]
+        pool = fresh or pool  # a fact not asked about yet, if there is one
         covered = [q for q in pool if q.fact_id in self.covered and q.fact_id not in self.asked_facts]
         here = [q for q in pool if q.slide == self.current_slide] or [q for q in pool if q.slide == self.previous_slide]
         if covered:
@@ -279,8 +381,12 @@ class Timing:
         if alert_reasons(answered, correct, confused):
             q = self.questions.get(question_id)
             if q is not None:
-                same = [o for o in self.by_fact.get(q.fact_id, []) if self._usable(o)]
-                near = [o for o in self.questions.values() if o.slide == q.slide and self._usable(o)]
+                # A different question on the same fact (the asked one is no longer usable), else
+                # one from the same slide. Never a spoken point here, never one rejected just now.
+                now = self.clock()
+                ok = [o for o in self.questions.values() if o.source == "slide" and self._offerable(o, now)]
+                same = [o for o in ok if o.fact_id == q.fact_id]
+                near = [o for o in ok if o.slide == q.slide]
                 pick = self._rank(same or near)
                 if pick:
                     self.follow_ups.append(pick[0].id)
@@ -301,10 +407,16 @@ class Timing:
 
     def _fresh(self, now: float) -> list[Signal]:
         self.armed = {s: t for s, t in self.armed.items() if now - t <= ARMED}
-        return [s for s in ("slide_change", "slide_covered", "signpost", "pause") if s in self.armed]
+        return [s for s in ("topic_change", "slide_change", "slide_covered", "signpost", "pause") if s in self.armed]
 
     def _usable(self, q: CheckInQuestion) -> bool:
+        """Never asked in this lecture and never stopped."""
         return q.id not in self.asked and q.id not in self.stopped and not q.stopped
+
+    def _offerable(self, q: CheckInQuestion, now: float) -> bool:
+        """Usable, and not rejected or ignored in the last few minutes (pace.cooldown)."""
+        rejected = self.rejected_q.get(q.id)
+        return self._usable(q) and (rejected is None or now - rejected >= self.pace.cooldown)
 
     def _sent(self, question_id: str) -> None:
         now = self.clock()
@@ -322,8 +434,10 @@ class Timing:
         return self.poll_open_since is not None and now - self.poll_open_since < POLL_OPEN_MAX
 
     def _candidates(self) -> list[CheckInQuestion]:
+        """Slide questions on covered facts that have not been asked about yet."""
+        now = self.clock()
         return [q for fid in self.covered if fid not in self.asked_facts
-                for q in self.by_fact.get(fid, []) if self._usable(q) and q.source == "slide"]
+                for q in self.by_fact.get(fid, []) if self._offerable(q, now) and q.source == "slide"]
 
     def _rank(self, qs: list[CheckInQuestion]) -> list[CheckInQuestion]:
         """Rejected last; pass before borderline; the most recently covered fact (so the slide
@@ -339,9 +453,9 @@ class Timing:
     def _blocked(self, now: float) -> bool:
         if self.waiting is not None or self._poll_open(now):
             return True
-        if now - self.started < START_GAP:
+        if now - self.started < self.pace.start:
             return True
-        if self.last_poll is not None and now - self.last_poll < MIN_GAP:
+        if self.last_poll is not None and now - self.last_poll < self.pace.gap:
             return True
         return self.mid_sentence or not self.last_on_topic
 
@@ -349,17 +463,19 @@ class Timing:
         if self.mode == "off" or self._blocked(now):
             return []
         signals = self._fresh(now)
-        can_suggest = self.last_reject is None or now - self.last_reject >= REJECT_GAP
+        can_suggest = self.last_reject is None or now - self.last_reject >= self.pace.reject
 
         # 1. A follow-up after a weak result: suggested as soon as the limit allows.
         if self.follow_ups and can_suggest:
             q = self.questions[self.follow_ups.pop(0)]
-            if self._usable(q):
+            if self._offerable(q, now):
                 return [self._suggest(q, "follow_up", ["weak_result"] + signals, now)]
         if not signals:
             return []
 
-        strong = "pause" in signals and ("slide_covered" in signals or "slide_change" in signals)
+        # A topic finished, then a pause. Without slide titles, any slide change counts as a topic.
+        ended_topic = "topic_change" in signals or ("slide_change" in signals and self.topic_starts is None)
+        strong = "pause" in signals and ("slide_covered" in signals or ended_topic)
         ranked = self._rank(self._candidates())
 
         # 2. Strong moment: an auto poll with a pass question, if the mode allows.
@@ -369,14 +485,16 @@ class Timing:
             self._sent(q.id)
             return [AutoPoll(question=q, signals=signals)]
         # A topic just ended but no pause yet: wait a few seconds, it may become a strong moment.
-        ended = [self.armed[s] for s in ("slide_covered", "slide_change") if s in self.armed]
+        ended = [self.armed[s] for s in ("slide_covered", "topic_change") if s in self.armed]
+        if self.topic_starts is None and "slide_change" in self.armed:
+            ended.append(self.armed["slide_change"])
         if auto_ok and ended and "pause" not in signals and now - max(ended) < HOLD:
             return []
         if not can_suggest:
             return []
 
         # 3. Medium moment (or strong, when auto is not possible): a spoken point first, then the best question.
-        spoken = [self.questions[i] for i in self.spoken if self._usable(self.questions[i])]
+        spoken = [self.questions[i] for i in self.spoken if self._offerable(self.questions[i], now)]
         if spoken:
             q = spoken[0]
             self.spoken.remove(q.id)

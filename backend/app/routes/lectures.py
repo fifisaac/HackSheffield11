@@ -54,6 +54,25 @@ def get_lecture(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Lec
     return _lecture_or_404(lecture_id, user)
 
 
+MAX_TITLE = 200
+
+
+class LecturePatch(m.Model):
+    title: str
+
+
+@router.patch("/lectures/{lecture_id}", response_model=m.Lecture)
+def rename_lecture(lecture_id: str, patch: LecturePatch, user: m.User = Depends(lecturer_user)) -> m.Lecture:
+    """Renames the lecture. Students see the new title too."""
+    _lecture_or_404(lecture_id, user)
+    title = " ".join(patch.title.split())
+    if not title:
+        raise HTTPException(422, "Give the lecture a title")
+    if len(title) > MAX_TITLE:
+        raise HTTPException(422, f"The title can be at most {MAX_TITLE} characters")
+    return db.set_title(lecture_id, title)
+
+
 @router.get("/lectures/{lecture_id}/events")
 async def lecture_events(lecture_id: str, request: Request, user: m.User = Depends(lecturer_user)) -> StreamingResponse:
     """Server-sent events. Sends the log so far, then new events as they are added.
@@ -151,7 +170,7 @@ def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashb
             if all(marking.is_finished(item, tries.get((user, item.id), [])) for item in game.items)
         )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
-    students = db.student_ids()  # accounts removed from demo_accounts.json no longer count
+    students = db.student_ids(lecture_id)  # demo accounts still in the file, plus this lecture's guests
     return m.Dashboard(
         students_total=len(students),
         students_active=len(active & students),

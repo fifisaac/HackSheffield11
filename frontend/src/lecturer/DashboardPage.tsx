@@ -1,165 +1,145 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
-import type { Fact, FactResult, GameType } from "../shared/contracts";
-import { type ClassResults, describeFact, loadClassResults, sourceLabel } from "./dashboard";
+import type { Lecture } from "../shared/contracts";
+import ClassResults from "./ClassResults";
+import { getLecture, renameLecture, withRetry } from "./lectures";
+import LiveSection from "./LiveSection";
+import PrepareSection from "./PrepareSection";
+import { Badge, focusRing, primaryButton, quietButton, secondaryButton } from "./ui";
 
-const REFRESH_MS = 10_000; // results update while the lecture goes on
-const STRUGGLING = 0.6; // under 60% right first time: worth going over again
-const FEW = 3; // fewer first tries than this is too few to judge
+// One page per lecture, one tab per job. Activities arrives in a later step.
+const TABS = [
+  { id: "prepare", label: "Prepare" },
+  { id: "live", label: "Live" },
+  { id: "results", label: "Results" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
 
-const LABELS: Record<GameType, string> = {
-  crossword: "Crossword",
-  odd_one_out: "Odd one out",
-  sequence: "Put in order",
-  true_false: "True or false",
+const STAGE_BADGE: Record<Lecture["stage"], { text: string; tone: "indigo" | "green" | "amber" | "red" }> = {
+  uploaded: { text: "Preparing", tone: "indigo" },
+  extracting: { text: "Preparing", tone: "indigo" },
+  reviewing: { text: "Preparing", tone: "indigo" },
+  building: { text: "Preparing", tone: "indigo" },
+  awaiting_approval: { text: "One click left", tone: "amber" },
+  ready: { text: "Ready", tone: "green" },
+  failed: { text: "Failed", tone: "red" },
 };
-
-const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
 export default function DashboardPage() {
   const { lectureId = "" } = useParams();
-  const [results, setResults] = useState<ClassResults | null>(null);
-  const [updated, setUpdated] = useState<Date | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [lecture, setLecture] = useState<Lecture | null>(null);
   const [error, setError] = useState("");
 
-  const refresh = useCallback(async () => {
-    try {
-      setResults(await loadClassResults(lectureId));
-      setUpdated(new Date());
-      setError("");
-    } catch {
-      setError("Could not load the class results. They will try again in a few seconds.");
-    }
+  useEffect(() => {
+    let current = true;
+    withRetry(() => getLecture(lectureId)).then(
+      (l) => current && setLecture(l),
+      () => current && setError("Could not load this lecture. Reload the page to try again."),
+    );
+    return () => {
+      current = false;
+    };
   }, [lectureId]);
 
-  useEffect(() => {
-    refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  if (!results) return <p role={error ? "alert" : undefined}>{error || "Loading class results..."}</p>;
-
-  const { dashboard, games, facts } = results;
-  const factById = new Map(facts.map((f) => [f.id, f]));
-  const gameById = new Map(games.map((g) => [g.game_id, g]));
-  const ranked = [...dashboard.facts]
-    .filter((r) => r.attempts > 0)
-    .sort((a, b) => a.correct / a.attempts - b.correct / b.attempts || b.attempts - a.attempts);
-  const struggling = ranked.filter((r) => r.attempts >= FEW && r.correct / r.attempts < STRUGGLING).length;
-  const firstTries = ranked.reduce((n, r) => n + r.attempts, 0);
-  const firstRight = ranked.reduce((n, r) => n + r.correct, 0);
+  const asked = params.get("tab");
+  const tab: Tab = TABS.some((t) => t.id === asked)
+    ? (asked as Tab)
+    : lecture?.stage === "ready" ? "live" : "prepare"; // a lecture still preparing opens on its progress
+  const go = (t: Tab) => setParams({ tab: t }, { replace: true });
+  const onStage = useCallback((stage: Lecture["stage"]) => setLecture((l) => (l && l.stage !== stage ? { ...l, stage } : l)), []);
 
   return (
-    <section className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold">How the class is doing</h1>
-        <p>Class totals only. No individual student is shown. Results count each student's first try.</p>
-        <p className="text-sm text-gray-600" aria-live="polite">
-          {updated && `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}. `}
-          Refreshes every {REFRESH_MS / 1000} seconds.{" "}
-          <button className="underline" onClick={refresh}>Refresh now</button>
-        </p>
-        {USE_SAMPLES && <p className="text-sm text-gray-600">Sample mode: these are example numbers.</p>}
-        {error && <p role="alert" className="text-red-700">{error}</p>}
+    // The app frame is 48rem wide; this page needs more room, so it widens itself from the middle.
+    <div className="relative left-1/2 w-[min(78rem,calc(100vw-2.5rem))] -translate-x-1/2 rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-200/70 sm:p-6">
+      <header className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <Link to="/lecturer" className={`${quietButton} mb-1`}>← Your lectures</Link>
+          {lecture ? <Title lecture={lecture} onRenamed={setLecture} /> : <h1 className="text-2xl font-semibold text-slate-900">{error || "Loading…"}</h1>}
+        </div>
+        <nav aria-label="Lecture sections" className="flex gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)}
+              className={`rounded-lg px-4 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none ${tab === t.id ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"} ${focusRing}`}>
+              {t.label}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label="Students taking part" value={`${dashboard.students_active} of ${dashboard.students_total}`}
-          note={`${percent(dashboard.students_active, dashboard.students_total)}% of the class`} />
-        <Stat label="Right first time" value={firstTries ? `${percent(firstRight, firstTries)}%` : "No answers yet"}
-          note={firstTries ? `${firstRight} of ${firstTries} first tries` : "Release a game to start"} />
-        <Stat label="Worth going over again" value={String(struggling)}
-          note={`ideas under ${STRUGGLING * 100}% right first time`} />
-      </dl>
-
-      <section className="space-y-2" aria-labelledby="ideas">
-        <h2 id="ideas" className="text-lg font-semibold">Ideas the class finds hardest</h2>
-        {ranked.length === 0 ? (
-          <p>No answers yet. Once students play a released game, each idea appears here, hardest first.</p>
+      {lecture && tab === "prepare" && <PrepareSection lecture={lecture} onStage={onStage} onGoLive={() => go("live")} />}
+      {/* Hidden, not removed, on other tabs: looking at results must not end the live session. */}
+      <div hidden={tab !== "live"}>
+        {USE_SAMPLES ? (
+          <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">
+            Live mode needs the server. Run the app with VITE_USE_SAMPLES=false.
+          </p>
         ) : (
-          <ol className="space-y-2">
-            {ranked.map((r) => <IdeaRow key={r.fact_id} result={r} fact={factById.get(r.fact_id)} />)}
-          </ol>
+          <LiveSection lectureId={lectureId} />
         )}
-      </section>
-
-      <section className="space-y-2" aria-labelledby="games">
-        <h2 id="games" className="text-lg font-semibold">Games</h2>
-        {dashboard.games.length === 0 ? (
-          <p>No games yet. Build and release games from the approval screen.</p>
-        ) : (
-          <ul className="space-y-2">
-            {dashboard.games.map((g) => {
-              const game = gameById.get(g.game_id);
-              return (
-                <li key={g.game_id} className="rounded-lg border border-gray-300 p-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="font-semibold">{game?.title ?? "Game"}</p>
-                    <p className="text-sm text-gray-600">
-                      {game ? `${LABELS[game.type]} · ${game.items.length} questions · ` : ""}
-                      {game?.released === false ? "Hidden from students" : "Released"}
-                    </p>
-                  </div>
-                  <p className="mt-1 text-sm">
-                    Opened by {g.opened} of {dashboard.students_total} · finished by {g.completed}
-                  </p>
-                  <Bar value={percent(g.completed, dashboard.students_total)} back={percent(g.opened, dashboard.students_total)} />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/release`}>Back to preview and release</Link>
-    </section>
-  );
-}
-
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="rounded-lg border border-gray-300 p-3">
-      <dt className="text-sm text-gray-600">{label}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
-      <dd className="text-sm text-gray-600">{note}</dd>
+      </div>
+      {tab === "results" && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <ClassResults lectureId={lectureId} />
+        </div>
+      )}
     </div>
   );
 }
 
-function IdeaRow({ result, fact }: { result: FactResult; fact: Fact | undefined }) {
-  const share = result.correct / result.attempts;
-  const few = result.attempts < FEW;
-  const hard = !few && share < STRUGGLING;
-  const what = fact ? describeFact(fact) : { kind: "Idea", text: "A fact that is no longer in this lecture" };
-  return (
-    <li className={`rounded-lg border-2 p-3 ${hard ? "border-amber-600" : "border-gray-300"}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="min-w-0 flex-1">
-          <span className="text-sm text-gray-600">{what.kind}{fact ? ` · ${sourceLabel(fact)}` : ""}</span>
-          <span className="block">{what.text}</span>
-        </p>
-        <p className="text-sm tabular-nums">
-          <span className="font-semibold">{percent(result.correct, result.attempts)}% right</span>
-          {" "}· {result.correct} of {result.attempts} first tries
-          {hard && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-amber-900">Go over again</span>}
-          {few && <span className="ml-2 text-gray-600">(few answers yet)</span>}
-        </p>
-      </div>
-      <Bar value={percent(result.correct, result.attempts)} />
-    </li>
-  );
-}
+/** The lecture's title, with a pencil to rename it. */
+function Title({ lecture, onRenamed }: { lecture: Lecture; onRenamed: (l: Lecture) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(lecture.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const badge = STAGE_BADGE[lecture.stage];
 
-/** A plain bar; the numbers beside it carry the meaning, so it is hidden from screen readers. */
-function Bar({ value, back }: { value: number; back?: number }) {
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const title = text.trim();
+    if (!title || title === lecture.title) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      onRenamed(await renameLecture(lecture.id, title));
+      setEditing(false);
+    } catch {
+      setError("The new name was not saved. Try again.");
+    }
+    setSaving(false);
+  }
+
+  if (editing) {
+    return (
+      <form onSubmit={save} className="flex flex-wrap items-center gap-2">
+        <label className="sr-only" htmlFor="lecture-title">Lecture title</label>
+        <input id="lecture-title" ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={200} required
+          className={`min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xl font-semibold text-slate-900 ${focusRing}`} />
+        <button className={primaryButton} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+        <button type="button" className={secondaryButton} onClick={() => { setEditing(false); setText(lecture.title); setError(""); }}>Cancel</button>
+        {error && <p role="alert" className="w-full text-sm text-rose-700">{error}</p>}
+      </form>
+    );
+  }
   return (
-    <div className="relative mt-2 h-2 overflow-hidden rounded bg-gray-200" aria-hidden="true">
-      {back !== undefined && <div className="absolute inset-y-0 left-0 bg-gray-400" style={{ width: `${back}%` }} />}
-      <div className="absolute inset-y-0 left-0 bg-green-700" style={{ width: `${value}%` }} />
+    <div className="flex flex-wrap items-center gap-3">
+      <h1 className="min-w-0 truncate text-2xl font-semibold text-slate-900">{lecture.title}</h1>
+      <button type="button" className={`${quietButton} rounded-md p-1`} onClick={() => { setText(lecture.title); setEditing(true); }} aria-label="Rename lecture" title="Rename">
+        <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13.5 3.5l3 3L7 16l-3.5.5L4 13z" />
+        </svg>
+      </button>
+      <Badge tone={badge.tone}>{badge.text}</Badge>
     </div>
   );
 }

@@ -48,10 +48,13 @@ assert build_questions("l", no_review) == []
 lect_rej = [f.model_copy(update={"approval": "rejected"}) if f.id == "f1" else f for f in facts]
 rev_rej = [f.model_copy(update={"review": Review(verdict="reject", reason="x")}) if f.id == "f1" else f for f in facts]
 assert all(q.fact_id != "f1" for q in build_questions("l", lect_rej) + build_questions("l", rev_rej))
-flagged = [f.model_copy(update={"approval": "pending", "review": Review(verdict="flag", reason="Unclear wording")}) if f.id == "f9" else f for f in facts]
+flag = Review(verdict="flag", reason="Unclear wording")
+not_approved = [f.model_copy(update={"approval": "pending", "review": flag}) if f.id == "f9" else f for f in facts]
+assert all(q.fact_id != "f9" for q in build_questions("l", not_approved)), "a flagged fact is never used on its own"
+flagged = [f.model_copy(update={"approval": "approved", "review": flag}) if f.id == "f9" else f for f in facts]
 fq = [q for q in build_questions("l", flagged) if q.fact_id == "f9"]
-assert fq and all(any("reviewer flagged" in r for r in q.check.reasons) for q in fq)
-print("OK  reviewer-passed facts used without lecturer approval; rejected never; flagged ones only borderline")
+assert fq and not any("reviewer flagged" in r for q in fq for r in q.check.reasons), "the lecturer vouched for it"
+print("OK  reviewer-passed facts used without lecturer approval; rejected never; flagged only if the lecturer approves")
 
 # 4. Code checks catch answers the quote does not support and wrong options that are not wrong
 def fact(fid, ftype, quote, data, ref="1"):
@@ -94,7 +97,7 @@ llm.complete_json = down
 down_qs = asyncio.run(review_questions(qs, facts))
 assert all(q.check.verdict == "borderline" and not q.check.ai_reviewed and "could not run" in q.check.reasons[-1] for q in down_qs)
 llm.complete_json = fake_review()
-flagged_done = asyncio.run(prepare_questions("l", flagged))
-assert all(q.check.verdict == "borderline" for q in flagged_done if q.fact_id == "f9")
-print("OK  AI down -> every question borderline; a reviewer-flagged fact stays borderline even if the AI likes it")
+flagged_done = asyncio.run(prepare_questions("l", not_approved))
+assert flagged_done and all(q.fact_id != "f9" for q in flagged_done)
+print("OK  AI down -> every question borderline; a flagged fact nobody approved gets no question")
 print("ALL PASSED")

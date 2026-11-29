@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import type { Lecture } from "../shared/contracts";
 import { focusRing } from "../games/ui";
+import { useSession } from "../shared/session";
 import { getLectures } from "./data";
 import LoadError from "./LoadError";
 
 export default function StudentHome() {
+  const guestOf = useSession().check?.user?.lecture_id;
+  if (guestOf) return <Navigate to={`/student/lectures/${encodeURIComponent(guestOf)}`} replace />; // guests have one lecture
+  return <LectureList />;
+}
+
+function LectureList() {
   const [lectures, setLectures] = useState<Lecture[] | null>(null);
   const [sample, setSample] = useState(false);
   const [error, setError] = useState<unknown>(null);

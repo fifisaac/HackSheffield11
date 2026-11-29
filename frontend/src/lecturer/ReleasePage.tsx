@@ -96,7 +96,7 @@ export default function ReleasePage() {
         ))}
       </ul>
 
-      <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/dashboard`}>See how the class is doing</Link>
+      <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/dashboard?tab=results`}>See how the class is doing</Link>
     </section>
   );
 }
