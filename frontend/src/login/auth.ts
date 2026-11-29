@@ -2,9 +2,9 @@ import users from "../../../contracts/samples/users.json";
 import { api } from "../shared/api";
 import type { LoginIn, User } from "../shared/contracts";
 
-// Sample data is on until the backend endpoints exist.
-// To use the real backend, run with VITE_USE_SAMPLES=false.
-export const USE_SAMPLES = import.meta.env.VITE_USE_SAMPLES !== "false";
+// The real backend is the default. To click through without a backend,
+// run with VITE_USE_SAMPLES=true and the screens use contracts/samples/ instead.
+export const USE_SAMPLES = import.meta.env.VITE_USE_SAMPLES === "true";
 
 export async function login(details: LoginIn): Promise<User> {
   if (!USE_SAMPLES) {
