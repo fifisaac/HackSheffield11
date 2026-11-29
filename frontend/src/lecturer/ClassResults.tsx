@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { USE_SAMPLES } from "../login/auth";
+import RevisitList from "./RevisitList"; // here so it merges beside the slide map
 import type { Fact, FactResult, GameType } from "../shared/contracts";
 import { type ClassResults, describeFact, loadClassResults, sourceLabel } from "./dashboard";
 
@@ -114,6 +115,8 @@ export default function ClassResults({ lectureId }: { lectureId: string }) {
           </ul>
         )}
       </section>
+
+      <RevisitList facts={facts} results={dashboard.facts} />
 
       <Link className="inline-block underline" to={`/lecturer/lectures/${lectureId}/release`}>Back to preview and release</Link>
     </section>
