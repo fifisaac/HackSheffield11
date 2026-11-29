@@ -26,6 +26,10 @@ load_dotenv(ROOT / ".env")
 
 import models as m  # noqa: E402
 from app import db  # noqa: E402
+
+# The server has already set the database up. Doing it again from here would mark a lecture
+# that is still processing as failed.
+db._ready = True
 from app.games import marking  # noqa: E402
 
 BACKUPS = ROOT / "backend" / "data" / "backups"
