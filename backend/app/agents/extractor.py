@@ -311,14 +311,52 @@ def snap(quote: str, text: str) -> str | None:
     return text[where[pos] : where[pos + len(q) - 1] + 1]
 
 
+SPAN_STRETCH = 3  # a pieced-together quote may cover at most this many times its own length
+
+
+def _occurrences(needle: str, hay: str) -> list[int]:
+    out, pos = [], hay.find(needle)
+    while pos >= 0:
+        out.append(pos)
+        pos = hay.find(needle, pos + 1)
+    return out
+
+
+def span(quote: str, text: str) -> str | None:
+    """For a quote whose lines are all on the slide, but not one after another: the shortest
+    stretch of `text` holding every line, exactly as it appears in `text`. Slides laid out in
+    columns come out of the PDF in a different order from how they read, and models quote them
+    as they read. None if a line is missing, or the stretch is much longer than the quote."""
+    lines = [q for q in (_fold(line)[0] for line in quote.split("\n")) if len(q) >= 4]
+    if len(lines) < 2:
+        return None
+    t, where = _fold(text)
+    found = [_occurrences(q, t) for q in lines]
+    if not all(found):
+        return None
+    # anchor on the longest line, then take each other line's nearest occurrence
+    anchor_line = max(range(len(lines)), key=lambda i: len(lines[i]))
+    anchor = found[anchor_line][0]
+    starts = [min(f, key=lambda p: abs(p - anchor)) for f in found]
+    a, b = min(starts), max(s + len(q) for s, q in zip(starts, lines)) - 1
+    if b - a + 1 > SPAN_STRETCH * sum(map(len, lines)):
+        return None
+    return text[where[a] : where[b] + 1]
+
+
+def _match(quote: str, text: str) -> str | None:
+    return snap(quote, text) or span(quote, text)
+
+
 def _locate(raw: _RawFact, by_number: dict[int, Slide]) -> _RawFact:
     """Replaces the quote with the exact slide text it copies. Models often straighten quote
-    marks or dashes, change case, or give a neighbouring slide's number. A quote found on no
-    slide is left as it is, so the grounding check rejects the fact."""
+    marks or dashes, change case, give a neighbouring slide's number, or quote a slide laid out
+    in columns in reading order (see `span`). A quote found on no slide is left as it is, so the
+    grounding check rejects the fact."""
     stated = by_number.get(raw.slide)
-    if stated is not None and (exact := snap(raw.quote, stated.text)) is not None:
+    if stated is not None and (exact := _match(raw.quote, stated.text)) is not None:
         return raw.model_copy(update={"quote": exact})
-    found = [(n, exact) for n, s in by_number.items() if (exact := snap(raw.quote, s.text)) is not None]
+    found = [(n, exact) for n, s in by_number.items() if (exact := _match(raw.quote, s.text)) is not None]
     if len(found) == 1:
         return raw.model_copy(update={"slide": found[0][0], "quote": found[0][1]})
     return raw
