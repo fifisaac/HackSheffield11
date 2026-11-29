@@ -160,6 +160,33 @@ def length(text: str) -> int:
     return sum(any(ch.isalnum() for ch in w) for w in text.split())
 
 
+def asked_text(f: m.Fact) -> str:
+    """What a student is asked or shown for this fact."""
+    d = f.data
+    if f.type == "definition":
+        return f"{d.term}: {d.meaning}"
+    if f.type == "claim":
+        return d.statement
+    if f.type == "process":
+        return " / ".join(d.steps)
+    return " / ".join(t for c in d.categories for t in c.members)
+
+
+def about_example(slides, text: str) -> bool:
+    """Whether a question is about the lecture's example material rather than its ideas: it names a
+    function or variable from a code listing, a line of a trace, or an analogy's sticky notes."""
+    code = "\n".join(s.text for s in slides)
+    functions = set(re.findall(r"\b(?:def|void|int\*?|static|Point)\s+\*?([A-Za-z_]\w*)\s*\(", code))
+    variables = set(re.findall(r"\b(?:int|float|char)\*?\s+\*?([b-z])\b", code))
+    variables |= set(re.findall(r"(?m)^\s*([b-z])\s*=", code))
+    patterns = [r"sticky", r"\bline \d", r"\be\d\b"]
+    for name in functions:  # a plain word such as "inner" only counts when written as a call
+        compound = re.search(r"_|[a-z][A-Z]", name)
+        patterns.append(rf"\b{name}\b" if compound else rf"\b{name}\(\)")
+    patterns += [rf"(?<![\w.'’-]){v}(?![\w'’-]|\.\w)" for v in variables]
+    return any(re.search(p, text) for p in patterns)
+
+
 def measure_targets(slides, facts, games) -> dict:
     by_id = {f.id: f for f in facts}
     text = {str(s.number): set(words(s.text)) for s in slides}
@@ -183,6 +210,7 @@ def measure_targets(slides, facts, games) -> dict:
     wrong = [f"slide {f.source.ref}: {f.data.title}" for f in facts
              if f.type in ("process", "category") and f.source.kind == "slide"
              and not set(words(f.data.title)) - FILLER <= text.get(f.source.ref, set())]
+    examples = [f"slide {f.source.ref}: {asked_text(f)}" for f in facts if about_example(slides, asked_text(f))]
     short_groups = sum(
         len({t for t in c.members if length(t) <= 4}) >= 3
         for f in facts if f.type == "category" for c in f.data.categories)
@@ -192,10 +220,10 @@ def measure_targets(slides, facts, games) -> dict:
             "odd_long": len(long_options), "short_groups": short_groups,
             "seq_games": len(of("sequence")), "long_steps": len(long_steps),
             "tf_questions": len(tf), "tf_false": tf.count("false"),
-            "duplicates": len(dups), "wrong_titles": len(wrong),
+            "duplicates": len(dups), "wrong_titles": len(wrong), "example_facts": len(examples),
         },
         "detail": {
-            "cw_leaks": leaks, "odd_long": long_options, "long_steps": long_steps, "wrong_titles": wrong,
+            "example_facts": examples, "cw_leaks": leaks, "odd_long": long_options, "long_steps": long_steps, "wrong_titles": wrong,
             "duplicates": [f"{a.type}: slide {a.source.ref} = slide {b.source.ref}: {a.data.model_dump()} | {b.data.model_dump()}"
                            for a, b in dups],
         },
@@ -215,6 +243,7 @@ TARGETS = [
     ("tf_false", "  of which false", "3+", lambda v: v >= 3, False),
     ("duplicates", "duplicate facts", "0", lambda v: v == 0, True),
     ("wrong_titles", "wrong titles", "0", lambda v: v == 0, True),
+    ("example_facts", "facts about example code", "0", lambda v: v == 0, True),
 ]
 
 
