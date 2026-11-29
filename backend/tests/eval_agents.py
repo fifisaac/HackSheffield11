@@ -8,6 +8,8 @@ Run from the repo root:
   .venv\Scripts\python backend/tests/eval_agents.py --decks 3,8          choose decks by lecture number
   .venv\Scripts\python backend/tests/eval_agents.py --repeat 3          3 runs per deck, averaged
   .venv\Scripts\python backend/tests/eval_agents.py --fake               sample agents: no model calls, free
+  .venv\Scripts\python backend/tests/eval_agents.py --decks 3 --review --repeat 3 --targets
+                                          one short table: each run against the game quality targets
 
 Per deck: parse -> extract -> (review) -> our quote check -> our router and builders, offline (no app database).
 A trial prompt only replaces the extractor's prompt inside this run; agents/extractor.py is never edited.
@@ -78,8 +80,11 @@ async def run_once(pdf: bytes, deck: str, agents, prompt: str | None, review: bo
         before = {f.id: f.review.verdict if f.review else None for f in facts}
         facts = pipeline.check_grounding(lecture_id, "reviewing", facts, slides, [])
         bad_quotes = sum(1 for f in facts if f.review and f.review.verdict == "reject" and before[f.id] != "reject")
-        return score(slides, facts, bad_quotes, reviewed if review else None,
-                     await build_games(lecture_id, facts), time.monotonic() - started)
+        # games as the app would build them if the lecturer approved everything not rejected
+        games = await build_games(lecture_id, [f for f in facts if not (f.review and f.review.verdict == "reject")])
+        result = score(slides, facts, bad_quotes, reviewed if review else None, games, time.monotonic() - started)
+        return result | {"targets": measure_targets(slides, facts, games),
+                         "all_facts": [f.model_dump() for f in facts], "all_games": [g.model_dump() for g in games]}
     except Exception as e:  # noqa: BLE001 - one bad deck must not stop the others
         return {"error": f"{type(e).__name__}: {str(e)[:300]}"}
 
@@ -105,6 +110,160 @@ def score(slides, facts, bad_quotes, reviewed, games, seconds) -> dict:
         "seconds": round(seconds, 1),
         "definition_terms": [f.data.term for f in defs],
     }
+
+
+# ---------- Game quality targets ----------
+# Deliberately its own code, not the extractor's, so the extractor is not marking its own work.
+
+FILLER = {"a", "an", "and", "the", "of", "in", "on", "to", "for", "vs", "versus", "is", "are", "it", "their", "with"}
+
+
+def words(text: str) -> list[str]:
+    """Lower case, no punctuation, plurals made singular."""
+    out = []
+    for w in re.findall(r"[a-z0-9]+", text.casefold()):
+        if len(w) > 3 and w.endswith("ies"):
+            w = w[:-3] + "y"
+        elif len(w) > 2 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+            w = w[:-1]
+        out.append(w)
+    return out
+
+
+def overlap(a: set, b: set) -> float:
+    return len(a & b) / len(a | b) if a | b else 0.0
+
+
+def same_fact(a: m.Fact, b: m.Fact) -> bool:
+    if a.type != b.type:
+        return False
+    x, y = a.data, b.data
+    if a.type == "definition":
+        return words(x.term) == words(y.term)
+    if a.type == "claim":  # same truth, and at most one word added or left out
+        p, q = sorted((words(x.statement), words(y.statement)), key=len)
+        extra = Counter(q) - Counter(p)
+        return x.is_true == y.is_true and not Counter(p) - Counter(q) and sum(extra.values()) <= 1 and "not" not in extra
+    if a.type == "process":
+        return overlap({" ".join(words(t)) for t in x.steps}, {" ".join(words(t)) for t in y.steps}) >= 0.8
+    return overlap({" ".join(words(t)) for c in x.categories for t in c.members},
+                   {" ".join(words(t)) for c in y.categories for t in c.members}) >= 0.8
+
+
+def gives_away(clue: str, answer: str, term: str) -> bool:
+    """The clue holds the answer, or a 4+ letter word of the term, in any form."""
+    stems = [w for w in words(term) if len(w) >= 4] + words(answer)
+    return any(c.startswith(s) for s in stems for c in words(clue))
+
+
+def length(text: str) -> int:
+    return sum(any(ch.isalnum() for ch in w) for w in text.split())
+
+
+def asked_text(f: m.Fact) -> str:
+    """What a student is asked or shown for this fact."""
+    d = f.data
+    if f.type == "definition":
+        return f"{d.term}: {d.meaning}"
+    if f.type == "claim":
+        return d.statement
+    if f.type == "process":
+        return " / ".join(d.steps)
+    return " / ".join(t for c in d.categories for t in c.members)
+
+
+def about_example(slides, text: str) -> bool:
+    """Whether a question is about the lecture's example material rather than its ideas: it names a
+    function or variable from a code listing, a line of a trace, or an analogy's sticky notes."""
+    code = "\n".join(s.text for s in slides)
+    functions = set(re.findall(r"\b(?:def|void|int\*?|static|Point)\s+\*?([A-Za-z_]\w*)\s*\(", code))
+    variables = set(re.findall(r"\b(?:int|float|char)\*?\s+\*?([b-z])\b", code))
+    variables |= set(re.findall(r"(?m)^\s*([b-z])\s*=", code))
+    patterns = [r"sticky", r"\bline \d", r"\be\d\b"]
+    for name in functions:  # a plain word such as "inner" only counts when written as a call
+        compound = re.search(r"_|[a-z][A-Z]", name)
+        patterns.append(rf"\b{name}\b" if compound else rf"\b{name}\(\)")
+    patterns += [rf"(?<![\w.'’-]){v}(?![\w'’-]|\.\w)" for v in variables]
+    return any(re.search(p, text) for p in patterns)
+
+
+def measure_targets(slides, facts, games) -> dict:
+    by_id = {f.id: f for f in facts}
+    text = {str(s.number): set(words(s.text)) for s in slides}
+
+    def of(kind):
+        return [g for g in games if g.type == kind]
+
+    placed, leaks = [], []
+    for g in of("crossword"):
+        for i in g.items:
+            answer = g.key[i.id]
+            term = by_id[answer.fact_id].data.term
+            placed.append(answer.response)
+            if gives_away(re.sub(r"\([\d, ]+\)$", "", i.prompt), answer.response, term):
+                leaks.append(f"{term}: {i.prompt}")
+    odd = [i for g in of("odd_one_out") for i in g.items]
+    long_options = sorted({o.text for i in odd for o in i.options if length(o.text) > 4})
+    long_steps = [i.prompt for g in of("sequence") for i in g.items if length(i.prompt) > 12]
+    tf = [g.key[i.id].response for g in of("true_false") for i in g.items]
+    dups = [(a, b) for n, a in enumerate(facts) for b in facts[n + 1:] if same_fact(a, b)]
+    wrong = [f"slide {f.source.ref}: {f.data.title}" for f in facts
+             if f.type in ("process", "category") and f.source.kind == "slide"
+             and not set(words(f.data.title)) - FILLER <= text.get(f.source.ref, set())]
+    examples = [f"slide {f.source.ref}: {asked_text(f)}" for f in facts if about_example(slides, asked_text(f))]
+    short_groups = sum(
+        len({t for t in c.members if length(t) <= 4}) >= 3
+        for f in facts if f.type == "category" for c in f.data.categories)
+    return {
+        "numbers": {
+            "cw_words": len(set(placed)), "cw_leaks": len(leaks), "odd_questions": len(odd),
+            "odd_long": len(long_options), "short_groups": short_groups,
+            "seq_games": len(of("sequence")), "long_steps": len(long_steps),
+            "tf_questions": len(tf), "tf_false": tf.count("false"),
+            "duplicates": len(dups), "wrong_titles": len(wrong), "example_facts": len(examples),
+        },
+        "detail": {
+            "example_facts": examples, "cw_leaks": leaks, "odd_long": long_options, "long_steps": long_steps, "wrong_titles": wrong,
+            "duplicates": [f"{a.type}: slide {a.source.ref} = slide {b.source.ref}: {a.data.model_dump()} | {b.data.model_dump()}"
+                           for a, b in dups],
+        },
+    }
+
+
+# (key, label, target as printed, test, every run must pass). A test of None is for information only.
+TARGETS = [
+    ("cw_words", "crossword words", "8+", lambda v: v >= 8, False),
+    ("cw_leaks", "clues showing answer", "0", lambda v: v == 0, True),
+    ("odd_questions", "odd one out questions", "5+", lambda v: v >= 5, False),
+    ("odd_long", "odd options > 4 words", "0", lambda v: v == 0, True),
+    ("short_groups", "groups of 3+ short members", "-", None, False),
+    ("seq_games", "put in order games", "1+", lambda v: v >= 1, False),
+    ("long_steps", "steps > 12 words", "0", lambda v: v == 0, True),
+    ("tf_questions", "true/false questions", "8-10", lambda v: 8 <= v <= 10, True),
+    ("tf_false", "  of which false", "3+", lambda v: v >= 3, False),
+    ("duplicates", "duplicate facts", "0", lambda v: v == 0, True),
+    ("wrong_titles", "wrong titles", "0", lambda v: v == 0, True),
+    ("example_facts", "facts about example code", "0", lambda v: v == 0, True),
+]
+
+
+def targets_table(results: dict, label: str = "current") -> None:
+    for deck, runs in results.items():
+        each = runs[label].get("each", [])
+        for r in each:
+            if "error" in r:
+                print(f"failed run: {r['error']}")
+        ok = [r["targets"]["numbers"] for r in each if "error" not in r]
+        if not ok:
+            continue
+        print(f"\nLecture {deck} ({label}): {len(ok)} of {len(each)} runs. "
+              "Counts to reach are judged on the mean; limits (0, 8-10) on every run.")
+        print(f"{'measure':28}{'target':>7}" + "".join(f"{f'run{i}':>6}" for i in range(1, len(ok) + 1)) + f"{'mean':>7}")
+        for key, name, shown, test, every in TARGETS:
+            values = [r[key] for r in ok]
+            mean = sum(values) / len(values)
+            verdict = "" if test is None else "ok" if (all(map(test, values)) if every else test(mean)) else "MISS"
+            print(f"{name:28}{shown:>7}" + "".join(f"{v:>6}" for v in values) + f"{number(round(mean, 1)):>7}  {verdict}")
 
 
 # ---------- Repeats and report ----------
@@ -193,6 +352,7 @@ async def main(argv: list[str] | None = None) -> dict:
     ap.add_argument("--prompt", help="a file with a trial extractor prompt, compared with the current one")
     ap.add_argument("--review", action="store_true", help="also run the reviewer agent")
     ap.add_argument("--repeat", type=int, default=1, help="runs per deck and prompt, averaged (model output varies)")
+    ap.add_argument("--targets", action="store_true", help="print only the game quality targets table")
     ap.add_argument("--fake", action="store_true", help="sample agents: no model calls")
     ap.add_argument("--no-save", action="store_true", help="do not write a results file")
     args = ap.parse_args(argv)
@@ -217,7 +377,11 @@ async def main(argv: list[str] | None = None) -> dict:
             for label in labels:  # alternate prompts, so a slow or busy spell affects both alike
                 runs[label].append(await run_once(pdf, deck, agents, None if label == "current" else trial, args.review))
         results[f"{n} {deck}"] = {label: aggregate(runs[label]) for label in labels}
-    report(results, labels, args.repeat)
+    if args.targets:
+        for label in labels:
+            targets_table(results, label)
+    else:
+        report(results, labels, args.repeat)
     if not args.no_save and results:
         RESULTS_DIR.mkdir(exist_ok=True)
         out = RESULTS_DIR / f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}{'-fake' if args.fake else ''}.json"
