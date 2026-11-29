@@ -77,7 +77,9 @@ Return facts of these types:
   concepts; find them all. The meaning must not contain the term or any form of its
   words.
 - process (put in order): only where the order really matters, such as the stages
-  of something or what happens first, next and last. At least 3 steps. Each step is
+  of something or what happens first, next and last. This includes the steps of an
+  algorithm (e.g. a search or a conversion) and of a proof method (e.g. induction or
+  the pumping lemma) when the slides give them in order. At least 3 steps. Each step is
   a short action of at most 8 words, e.g. "Push a new scope on block entry"; drop
   "when", "every time" and examples, and keep the meaning (the quote keeps the
   slide's words). Not for a list whose order does not matter, and never the steps of
