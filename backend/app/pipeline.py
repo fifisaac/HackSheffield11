@@ -20,6 +20,7 @@ from pydantic import TypeAdapter
 import models as m
 from app import db
 from app import games as builders
+from app.agents.slide_notes import check_by_eye
 
 AGENT_TIMEOUT = 180.0  # seconds; a hung model call fails the step instead of waiting forever
 
@@ -146,6 +147,8 @@ async def run(lecture_id: str) -> None:
             raise AgentFailed("parser", "found no slides in the file")
         db.save_slides(lecture_id, slides)
         log(lecture_id, stage, "parser", f"Read {len(slides)} slides ({secs:.1f} s)")
+        if note := check_by_eye(slides):
+            log(lecture_id, stage, "parser", note)
 
         stage = "extracting"
         advance(lecture_id, stage)
