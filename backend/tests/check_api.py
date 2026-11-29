@@ -171,12 +171,16 @@ assert say(s3, "g_cross", z["id"], "nope")["tries_left"] == 2
 r = say(s3, "g_cross", z["id"], zkey["response"]); assert r["correct"] and r["tries_left"] == 0, r
 print("crossword marking ok")
 
-# Games with options (1 try): the answer and source straight away, then 409.
+# 3+ options: a hint naming the slide, one more try, then the answer and source. 2 options: 1 try.
 for gid in ("g_odd", "g_seq", "g_tf"):
     g = KEYS[gid]
     it, k = g["items"][0], g["key"][g["items"][0]["id"]]
-    wrong = next(o["id"] for o in it["options"] if o["id"] != k["response"])
-    r = say(s3, gid, it["id"], wrong)
+    wrongs = [o["id"] for o in it["options"] if o["id"] != k["response"]]
+    r = say(s3, gid, it["id"], wrongs[0])
+    if len(it["options"]) > 2:
+        assert not r["correct"] and r["tries_left"] == 1 and r["answer"] is None and r["source"] is None, (gid, r)
+        assert r["hint"] and not r["hint"].startswith("Starts with") and FACTS[k["fact_id"]]["source"]["quote"].lower() not in r["hint"].lower(), (gid, r)
+        r = say(s3, gid, it["id"], wrongs[1])
     assert not r["correct"] and r["tries_left"] == 0 and r["hint"] is None, (gid, r)
     assert r["answer"] == k["response"] and r["source"] == FACTS[k["fact_id"]]["source"], (gid, r)
     say(s3, gid, it["id"], k["response"], 409)

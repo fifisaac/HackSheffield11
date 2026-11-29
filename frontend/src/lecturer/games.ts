@@ -57,7 +57,7 @@ export async function setReleased(game: Game, released: boolean): Promise<Game> 
 
 // Same rules as the server (backend/models.py): typed answers get 3 tries, items with options get 1.
 const TYPED_TRIES = 3;
-const CHOICE_TRIES = 1;
+const CHOICE_TRIES = 2;
 
 /**
  * Marks a preview answer in the browser. Only the lecturer's screen has the key,
@@ -73,15 +73,15 @@ export function markPreview(
   const item = game.items.find((i) => i.id === itemId);
   const key = game.key[itemId];
   if (!item || !key) throw new Error("Unknown item");
-  const allowed = item.options.length ? CHOICE_TRIES : TYPED_TRIES;
+  const allowed = item.options.length === 0 ? TYPED_TRIES : item.options.length > 2 ? CHOICE_TRIES : 1;
   const correct = response.trim().toLowerCase() === key.response.trim().toLowerCase();
   const tries_left = correct ? 0 : Math.max(0, allowed - triesUsed - 1);
   const finished = correct || tries_left === 0;
   const source = sources.get(key.fact_id) ?? null;
   let hint: string | null = null;
-  if (!finished && tries_left === 1) {
+  if (!finished && (item.options.length > 0 || tries_left === 1)) {
     const where = source?.kind === "slide" ? `See slide ${source.ref}.` : "The lecturer said this aloud.";
-    hint = `Starts with ${key.response.trim().charAt(0).toUpperCase()}. ${where}`;
+    hint = item.options.length > 0 ? where : `Starts with ${key.response.trim().charAt(0).toUpperCase()}. ${where}`;
   }
   return {
     correct,
