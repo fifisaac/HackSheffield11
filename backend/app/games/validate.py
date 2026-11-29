@@ -3,7 +3,7 @@
 import models as m
 from app.games import crossword
 
-OPTION_COUNT = {"odd_one_out": 4, "true_false": 2}
+OPTION_COUNT = {"odd_one_out": 4}
 
 
 def problems(game: m.Game, approved: set[str]) -> list[str]:

@@ -14,25 +14,26 @@ Sample data: [samples/](samples/). Build against these until the real thing exis
 7. Students and lecturers log in. The server takes the user from the session, never from the request.
 8. The lecturer dashboard shows class totals only. Every attempt is stored for later personalisation.
 
-## The four games
+## The three games
 
 | Type | Item | Response | Needs (approved) | Status |
 |---|---|---|---|---|
 | `crossword` | a clue and a grid slot | typed word | 5+ definitions whose terms fit a crossword (letters only; spaces and hyphens dropped, as in a newspaper crossword; at most 15 letters) that can interlock | agreed |
 | `odd_one_out` | four options | option id | one category with 3+ members and another with 1+ | agreed |
 | `sequence` | one step | position id | 1 process (3+ steps) | agreed |
-| `true_false` | a statement | `true` or `false` | 5+ claims | agreed |
+
+There is no true or false game: claims become true/false questions in the live check-in polls instead. True/false games stored before this change are removed when the backend starts.
 
 If a lecture does not meet a rule, that game is not built, and the screen says why.
 Code, not the model, places the crossword words.
 
 ## Wrong answers
 
-| Wrong try | Typed answers (crossword) | 3 or more options (odd one out, put in order) | 2 options (true or false) |
-|---|---|---|---|
-| 1st | "Not quite", try again | hint: which slide | answer and source shown |
-| 2nd | hint: first letter and where to look | answer and source shown | |
-| 3rd | answer and source shown | | |
+| Wrong try | Typed answers (crossword) | 3 or more options (odd one out, put in order) |
+|---|---|---|
+| 1st | "Not quite", try again | hint: which slide |
+| 2nd | hint: first letter and where to look | answer and source shown |
+| 3rd | answer and source shown | |
 
 - The server counts the tries. A finished item accepts no more answers (`409`).
 - No lives, timer or penalty.

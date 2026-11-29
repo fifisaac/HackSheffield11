@@ -13,7 +13,6 @@ const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
   odd_one_out: "Odd one out",
   sequence: "Put in order",
-  true_false: "True or false",
 };
 
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);

@@ -10,13 +10,13 @@ from app.games.dedupe import words
 MIN_DEFINITIONS = 5  # crossword: 5+ definitions whose terms fit a crossword
 MIN_GROUP = 3        # odd one out: one category with 3+ members and another with 1+
 MIN_STEPS = 3        # put in order: a process with 3+ steps
-MIN_CLAIMS = 5       # true or false: 5+ claims
+MIN_CLAIMS = 5       # claims the extractor aims for; they become true/false live poll questions (no game)
 SHORT_OPTION = 4     # odd one out: words an option may have, while any question can be made that short
 LONG_MEMBER = 5      # a group member with more words than this is flagged
 LONG_STEP = 15       # a step with more words than this is flagged
 
 # The order games are built and listed in. Odd one out first, as the issue asks.
-ORDER: tuple[m.GameType, ...] = ("odd_one_out", "sequence", "true_false", "crossword")
+ORDER: tuple[m.GameType, ...] = ("odd_one_out", "sequence", "crossword")
 
 
 def squash(text: str) -> str:
@@ -152,7 +152,6 @@ def route(facts: list[m.Fact]) -> Plan:
     used = odd_pairings(facts)
     groups = [f for f in facts if f.type in ("category", "process")] if used else []
     steps = [f for f in facts if f.type == "process" and len(f.data.steps) >= MIN_STEPS]
-    claims = [f for f in facts if f.type == "claim"]
 
     def decide(game: m.GameType, usable: list[m.Fact], enough: bool, reason: str) -> None:
         if enough:
@@ -163,7 +162,6 @@ def route(facts: list[m.Fact]) -> Plan:
     decide("odd_one_out", groups, bool(groups),
            f"needs a category with {MIN_GROUP} or more members and a second category; found none")
     decide("sequence", steps, bool(steps), f"needs a process with {MIN_STEPS} or more steps; found none")
-    decide("true_false", claims, len(claims) >= MIN_CLAIMS, f"needs {MIN_CLAIMS} claims; found {len(claims)}")
     decide("crossword", words, len(words) >= MIN_DEFINITIONS,
            f"needs {MIN_DEFINITIONS} definitions whose terms fit a crossword; found {len(words)}")
     plan.build = {g: plan.build[g] for g in ORDER if g in plan.build}

@@ -41,13 +41,5 @@ export function GameIcon({ type, className = "game-icon" }: { type: GameType; cl
           <path d="M8.5 5h8.5M8.5 10h6M8.5 15h7.5" />
         </svg>
       );
-    case "true_false":
-      return (
-        <svg {...common}>
-          <path d="M2.75 6.5l2 2 3.5-4" />
-          <path d="M12 3.5l4.5 4.5M16.5 3.5L12 8" />
-          <path d="M3 13.5h14M3 16.5h9" />
-        </svg>
-      );
   }
 }

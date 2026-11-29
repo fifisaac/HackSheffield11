@@ -29,7 +29,7 @@ export type Fact = FactBase &
 export type User = { id: string; role: "student" | "lecturer"; display_name: string; lecture_id?: string | null };
 export type LoginIn = { username: string; password: string };
 
-export type GameType = "crossword" | "odd_one_out" | "sequence" | "true_false";
+export type GameType = "crossword" | "odd_one_out" | "sequence"; // true / false is asked as a live poll, not a game
 export type Option = { id: string; text: string };
 export type GridSlot = { number: number; row: number; col: number; direction: "across" | "down"; length: number };
 export type Item = { id: string; prompt: string; options: Option[]; grid: GridSlot | null };

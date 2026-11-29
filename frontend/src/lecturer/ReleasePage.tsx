@@ -10,7 +10,6 @@ const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
   odd_one_out: "Odd one out",
   sequence: "Put in order",
-  true_false: "True or false",
 };
 
 export default function ReleasePage() {

@@ -100,16 +100,10 @@ seq_items = [item(i, t, positions) for i, t in zip(seq_ids, steps)]
 sequence = game("g_seq", "sequence", "TCP three-way handshake", [seq_items[n] for n in (2, 0, 1)],
                 {i: ans(f"p{n}", "f6") for n, i in enumerate(seq_ids, 1)})
 
-# true / false
-claims = [by_id[f"f{n}"] for n in range(8, 13)]
-tf_ids = ["t52", "t14", "t93", "t37", "t68"]
-true_false = [("true", "True"), ("false", "False")]
-tf = game("g_tf", "true_false", "True or false",
-          [item(i, c["data"]["statement"], true_false) for i, c in zip(tf_ids, claims)],
-          {i: ans("true" if c["data"]["is_true"] else "false", c["id"], c["data"]["explanation"])
-           for i, c in zip(tf_ids, claims)})
+# No true / false game: live check-in polls ask true or false questions instead.
+true_false = [("true", "True"), ("false", "False")]  # options for true/false check-in questions
 
-games = [crossword, odd, sequence, tf]
+games = [crossword, odd, sequence]
 public = ("game_id", "type", "title", "items")
 
 

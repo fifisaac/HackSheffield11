@@ -115,7 +115,7 @@ class LoginIn(Model):
 # ---------- Games ----------
 # In every game the student gives each item one response, so one function marks them all.
 
-GameType = Literal["crossword", "odd_one_out", "sequence", "true_false"]
+GameType = Literal["crossword", "odd_one_out", "sequence"]  # true / false is asked as a live poll, not a game
 
 
 class Option(Model):

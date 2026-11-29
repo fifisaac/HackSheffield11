@@ -1,6 +1,6 @@
 # Lecture Games
 
-A lecturer uploads slides. Agents turn them into quoted facts, a reviewer agent checks them, the lecturer approves them, and approved facts become games (crossword, odd one out, put in order, true or false). Speech from the lecture adds points the slides miss. Students play quietly on the side; the lecturer sees class-level engagement.
+A lecturer uploads slides. Agents turn them into quoted facts, a reviewer agent checks them, the lecturer approves them, and approved facts become games (crossword, odd one out, put in order). True or false questions are asked as live check-in polls. Speech from the lecture adds points the slides miss. Students play quietly on the side; the lecturer sees class-level engagement.
 
 Hackathon build by four people, each working with their own agent. A working demo matters more than completeness.
 
