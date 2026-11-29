@@ -25,7 +25,8 @@ export type Fact = FactBase &
     | { type: "claim"; data: { statement: string; is_true: boolean; explanation: string } }
   );
 
-export type User = { id: string; role: "student" | "lecturer"; display_name: string };
+// display_name is empty for a guest; lecture_id is set only for a guest (the one lecture they joined)
+export type User = { id: string; role: "student" | "lecturer"; display_name: string; lecture_id?: string | null };
 export type LoginIn = { username: string; password: string };
 
 export type GameType = "crossword" | "odd_one_out" | "sequence" | "true_false";
@@ -213,3 +214,27 @@ export type LiveOut =
   | { type: "poll_results"; result: PollResult }
   | { type: "alert"; alert: PollAlert }
   | { type: "summary"; summary: TopicSummary };
+
+// ---------- Joining by QR code ----------
+
+export type JoinSession = {
+  lecture_id: string;
+  code: string; // shown as XXXX-XXXX
+  join_url: string | null; // PUBLIC_URL + /join/CODE
+  joins_open: boolean;
+  ended: boolean;
+  joined: number;
+  started_at: string;
+  ended_at: string | null;
+};
+export type JoinOut = { lecture_id: string };
+export type StudentLecture = { lecture_id: string; title: string; live: boolean; ended: boolean };
+export type PollRecap = {
+  poll_id: string;
+  prompt: string;
+  your_answer: string;
+  right_answer: string;
+  correct: boolean;
+  explanation: string;
+  at: string;
+};

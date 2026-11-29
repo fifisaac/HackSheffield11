@@ -6,9 +6,9 @@ import { burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
 import { StreakBadge, useStreak } from "../games/streak";
 import { focusRing, quietButton } from "../games/ui";
-import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
+import type { GameType, ItemProgress, PollRecap, StudentGame, StudentLecture } from "../shared/contracts";
 import { useSession } from "../shared/session";
-import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
+import { answer, getGames, getProgress, getRecap, getStatus, isFinished, openGame } from "./data";
 import LivePoll from "./LivePoll";
 import LoadError from "./LoadError";
 
@@ -26,8 +26,11 @@ const COUNT_NOUN: Record<GameType, string> = {
   true_false: "statements",
 };
 
-// New games are picked up quietly in the background. No sound, pop-up or badge.
-const REFRESH_MS = 30_000;
+// Games the lecturer launches appear within a few seconds, with a small "New game" note. No sound.
+const REFRESH_MS = 5_000;
+// Whether the lecture is live or has been ended.
+const STATUS_MS = 5_000;
+const NEW_GAME_NOTE_MS = 10_000;
 // Kept per student, so someone else logging in on the same computer does not start paused.
 const pauseKey = (userId: string) => `student-panel-paused:${userId}`;
 
@@ -52,7 +55,9 @@ export default function StudentPanel() {
   const [title, setTitle] = useState("");
   const [games, setGames] = useState<StudentGame[] | null>(null);
   const [sample, setSample] = useState(false);
-  const who = useSession().check?.user?.id ?? "guest";
+  const me = useSession().check?.user;
+  const who = me?.id ?? "guest";
+  const guest = !!me?.lecture_id; // joined by QR code: this lecture only, anonymous
   const key = pauseKey(who);
   const [paused, setPaused] = useState(() => readPaused(key));
   const [open, setOpen] = useState<StudentGame | null>(null);
@@ -76,27 +81,68 @@ export default function StudentPanel() {
   const [error, setError] = useState<unknown>(null);
   const { streak, record } = useStreak();
 
-  useEffect(() => {
-    getLectures().then((r) => setTitle(r.data.find((l) => l.id === lectureId)?.title ?? ""), () => undefined);
+  // The lecture's title, and whether it is live or ended, checked every few seconds.
+  const [status, setStatus] = useState<StudentLecture | null>(null);
+  const loadStatus = useCallback(() => {
+    getStatus(lectureId).then((r) => {
+      setStatus(r.data);
+      setTitle(r.data.title);
+    }, () => undefined);
   }, [lectureId]);
+  useEffect(() => {
+    loadStatus();
+    const timer = setInterval(() => document.visibilityState === "visible" && loadStatus(), STATUS_MS);
+    return () => clearInterval(timer);
+  }, [loadStatus]);
+  const ended = !!status?.ended;
 
+  // This student's own answered polls. Only theirs, never anyone else's.
+  const [recap, setRecap] = useState<PollRecap[]>([]);
+  const loadRecap = useCallback(() => {
+    getRecap(lectureId, sample).then(setRecap, () => undefined);
+  }, [lectureId, sample]);
+  useEffect(() => {
+    loadRecap();
+  }, [loadRecap, ended]);
+
+  // Games the lecturer launches during the lecture appear by themselves, with a short note.
+  const known = useRef<Set<string> | null>(null);
+  const [newGame, setNewGame] = useState<string | null>(null);
   const loadGames = useCallback(() => {
     getGames(lectureId).then(
       (r) => {
+        const before = known.current;
+        const added = before ? r.data.filter((g) => !before.has(g.game_id)) : [];
+        known.current = new Set(r.data.map((g) => g.game_id));
+        if (added.length) setNewGame(added.length === 1 ? `New game: ${added[0].title}` : `${added.length} new games`);
         setGames(r.data);
         setSample(r.sample);
         setError(null);
       },
-      setError,
+      (e) => {
+        setError(e);
+        loadStatus(); // a 410 means the lecture just ended
+      },
     );
-  }, [lectureId]);
+  }, [lectureId, loadStatus]);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || ended) return;
     loadGames();
-    const timer = setInterval(loadGames, REFRESH_MS);
+    const timer = setInterval(() => document.visibilityState === "visible" && loadGames(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [paused, loadGames]);
+  }, [paused, ended, loadGames]);
+
+  useEffect(() => {
+    if (!newGame) return;
+    const t = setTimeout(() => setNewGame(null), NEW_GAME_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [newGame]);
+
+  // The lecture ended: close any open game; the page shows the recap instead.
+  useEffect(() => {
+    if (ended) setOpen(null);
+  }, [ended]);
 
   function togglePause() {
     setPaused((p) => {
@@ -175,7 +221,7 @@ export default function StudentPanel() {
       aria-label="Lecture games"
     >
       <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-        <Link
+        {!guest && <Link
           to="/student"
           className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 ${focusRing}`}
           aria-label="All lectures"
@@ -183,12 +229,16 @@ export default function StudentPanel() {
           <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75">
             <path d="M10 3.5L5.5 8l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-        </Link>
+        </Link>}
         <div className="min-w-0 flex-1">
-          <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-indigo-600">Lecture games</p>
+          <p className="flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-wide text-indigo-600">
+            {status?.live && !ended && <LiveDot />}
+            {ended ? "Lecture finished" : status?.live ? "Live lecture" : "Lecture"}
+            {guest && <span className="font-medium normal-case tracking-normal text-slate-400">· Anonymous</span>}
+          </p>
           <h1 className="truncate font-semibold text-slate-900">{title || "Lecture"}</h1>
         </div>
-        <button
+        {!ended && <button
           type="button"
           onClick={togglePause}
           className={`inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 ${focusRing}`}
@@ -197,17 +247,27 @@ export default function StudentPanel() {
             {paused ? <path d="M3.5 2.2v7.6L9.8 6z" /> : <path d="M3 2h2v8H3zM7 2h2v8H7z" />}
           </svg>
           {paused ? "Resume" : "Pause"}
-        </button>
+        </button>}
       </header>
 
-      {paused && (
+      {ended && (
+        <div className="space-y-4 p-4">
+          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white px-4 py-5 text-center">
+            <p className="text-lg font-semibold text-slate-900">Lecture finished. Thanks for taking part!</p>
+            <p className="mt-1 text-slate-600">Here is what you answered. Only you can see this.</p>
+          </div>
+          <Recap items={recap} />
+        </div>
+      )}
+
+      {!ended && paused && (
         <p className="px-4 py-4 text-center text-xs text-slate-500">Paused. Nothing will change until you resume. Questions from your lecturer still appear.</p>
       )}
       {/* Live questions show even while paused: the lecturer is asking. Only once we know whether
           the server is there, so sample mode gets the sample poll and real mode never does. */}
-      {games !== null && <LivePoll lectureId={lectureId} sample={sample} who={who} />}
+      {games !== null && !ended && <LivePoll lectureId={lectureId} sample={sample} who={who} onAnswered={loadRecap} />}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
-      <div className="p-4" hidden={paused}>
+      <div className="p-4" hidden={paused || ended}>
         {sample && (
           <p className="mb-3 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Showing sample data.</p>
         )}
@@ -235,9 +295,13 @@ export default function StudentPanel() {
         ) : (
           <>
             {error ? <LoadError error={error} /> : games === null && <p className="py-6 text-center text-slate-400">Loading…</p>}
-            {games?.length === 0 && (
-              <p className="py-6 text-center text-slate-500">No games yet. They appear here once your lecturer releases them.</p>
+            {newGame && (
+              <p role="status" className="mb-3 flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-800 ring-1 ring-indigo-100">
+                <span aria-hidden>✦</span> {newGame}
+                <button type="button" className={`${quietButton} ml-auto text-xs`} onClick={() => setNewGame(null)}>Hide</button>
+              </p>
             )}
+            {games?.length === 0 && <Waiting title={title} live={!!status?.live} />}
             {allDone && (
               <div
                 ref={allDoneRef}
@@ -287,10 +351,75 @@ export default function StudentPanel() {
                 </li>
               ))}
             </ul>
+            {recap.length > 0 && (
+              <div className="mt-5">
+                <Recap items={recap} />
+              </div>
+            )}
           </>
         )}
       </div>
     </aside>
+  );
+}
+
+/** A small pulsing green dot: the lecture is live. */
+function LiveDot() {
+  return (
+    <span className="relative flex h-2 w-2" aria-hidden>
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
+      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+    </span>
+  );
+}
+
+/** No game launched (games are optional): what to do while waiting for the lecturer's questions. */
+function Waiting({ title, live }: { title: string; live: boolean }) {
+  return (
+    <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white px-4 py-6 text-center">
+      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">You're in</p>
+      <p className="mt-1 text-lg font-semibold text-slate-900">{title || "Your lecture"}</p>
+      <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+        {live ? <><LiveDot /> Live now</> : <><span className="h-2 w-2 rounded-full bg-slate-300" aria-hidden /> Waiting for your lecturer</>}
+      </p>
+      <p className="mt-4 text-slate-700">Keep this page open. Questions from your lecturer will pop up here.</p>
+      <p className="mt-3 text-xs text-slate-500">
+        <strong className="font-semibold text-slate-700">You're anonymous.</strong> Your lecturer only sees class totals.
+      </p>
+    </div>
+  );
+}
+
+/** The student's own answered polls: the question, their answer, the right answer and why. */
+function Recap({ items }: { items: PollRecap[] }) {
+  if (!items.length) {
+    return <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-slate-500">You did not answer any questions this time.</p>;
+  }
+  const right = items.filter((r) => r.correct).length;
+  return (
+    <section aria-labelledby="recap-heading">
+      <div className="mb-2 flex items-baseline justify-between">
+        <h2 id="recap-heading" className="font-semibold text-slate-900">Your answers</h2>
+        <span className="text-xs text-slate-500">{right} of {items.length} right</span>
+      </div>
+      <ol className="space-y-2">
+        {items.map((r) => (
+          <li key={r.poll_id} className={`rounded-xl border px-3 py-3 ${r.correct ? "border-emerald-200 bg-emerald-50/50" : "border-slate-200 bg-white"}`}>
+            <p className="font-medium text-slate-900">{r.prompt}</p>
+            <p className="mt-1.5">
+              <span className="text-slate-500">You said: </span>
+              <span className={r.correct ? "font-medium text-emerald-800" : "font-medium text-rose-800"}>
+                {r.your_answer} {r.correct ? "✓" : "✗"}
+              </span>
+            </p>
+            {!r.correct && (
+              <p><span className="text-slate-500">Right answer: </span><span className="font-medium text-emerald-800">{r.right_answer}</span></p>
+            )}
+            <p className="mt-1.5 text-slate-600">{r.explanation}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { CheckInQuestion, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
+import type { CheckInQuestion, JoinSession, Poll, PollAlert, PollMode, PollResult, Slide, TopicSummary } from "../shared/contracts";
 import { startMicrophone, startRecording, type AudioSource } from "./audio";
+import JoinCard from "./JoinCard";
 import { Appear, Badge, Bar, Card, CountdownRing, Eyebrow, focusRing, LiveBadge, primaryButton, secondaryButton, Spinner, StatTile } from "./ui";
 import {
   askNow,
@@ -8,6 +9,8 @@ import {
   closeReason,
   connectLive,
   emptyLive,
+  endLecture,
+  loadSession,
   liveReducer,
   loadPolls,
   loadQuestions,
@@ -72,6 +75,8 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [recordingEnded, setRecordingEnded] = useState(false);
   const [dismissedAlert, setDismissedAlert] = useState<string | null>(null);
+  const [session, setSession] = useState<JoinSession | null | undefined>(undefined);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const conn = useRef<LiveConnection | null>(null);
   const audio = useRef<AudioSource | null>(null);
   const now = useNow();
@@ -93,6 +98,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
       () => current && setError("Could not load the check-in questions. Reload the page to try again."),
     );
     loadSlides(lectureId).then((s) => current && setSlides(s), () => undefined);
+    loadSession(lectureId).then((s) => current && setSession(s), () => current && setSession(null));
     refresh();
     // The server keeps the mode; make it match what this screen shows.
     saveMode(lectureId, rememberedMode(lectureId)).catch(() => undefined);
@@ -257,6 +263,19 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
       await refresh();
     });
 
+  const finishLecture = () =>
+    act("end", async () => {
+      try {
+        setSession(await endLecture(lectureId));
+        endLive();
+        setConfirmEnd(false);
+        await refresh();
+        setNotice("Lecture ended. Every student page now shows their own recap.");
+      } catch {
+        setError("The lecture was not ended. Try again.");
+      }
+    });
+
   // ---------- Showing it ----------
 
   const alertPoll = openPoll ?? lastClosed;
@@ -277,7 +296,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
                 {status.source === "mic" ? "Listening to your microphone" : recordingEnded ? `Recording finished: ${status.fileName}` : `Playing ${status.fileName}`}
               </span>
               <button type="button" className={`${secondaryButton} ml-auto`} onClick={endLive}>
-                End live session
+                {status.source === "mic" ? "Stop listening" : "Stop the recording"}
               </button>
             </>
           ) : status.kind === "starting" ? (
@@ -296,6 +315,39 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
         <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <Choice label="Polls" value={mode} options={MODES.map((m) => ({ value: m.mode, label: m.label, help: m.help }))} onChange={changeMode} />
           <Choice label="Timing" value={pace} options={PACES.map((p) => ({ value: p.pace, label: p.label, help: p.help }))} onChange={changePace} />
+        </div>
+
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          {session?.ended ? (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+              <Badge>Lecture ended</Badge> Students see their recap. Start a new session to open it again.
+            </p>
+          ) : confirmEnd ? (
+            <Appear>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                <p className="font-semibold text-rose-950">End the lecture for everyone?</p>
+                <ul className="mt-1 list-disc pl-5 text-sm text-rose-900">
+                  <li>Any open poll closes, and nobody new can join.</li>
+                  <li>Every student page shows "Lecture finished" with their own recap.</li>
+                  <li>Students who joined by QR code can no longer answer polls or play games.</li>
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="inline-flex items-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    disabled={busy !== null} onClick={finishLecture}>
+                    {busy === "end" ? "Ending…" : "Yes, end the lecture"}
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={() => setConfirmEnd(false)}>Keep going</button>
+                </div>
+              </div>
+            </Appear>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="flex-1 text-xs text-slate-500">Finished teaching? Ending closes polls and shows each student their recap.</p>
+              <button type="button" className={`${secondaryButton} text-rose-700 hover:border-rose-300 hover:bg-rose-50`} onClick={() => setConfirmEnd(true)}>
+                End lecture
+              </button>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -317,7 +369,7 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
                 <Eyebrow tone={openPoll || live.card ? "indigo" : "neutral"}>{openPoll ? "Poll running" : live.card ? "Suggestion" : "Check-in polls"}</Eyebrow>
                 <h2 className="text-lg font-semibold text-slate-900">{openPoll ? "Students are answering" : live.card ? "Good time to ask" : "Nothing running"}</h2>
               </div>
-              <button type="button" className={`${primaryButton} ml-auto px-4 py-2`} onClick={askNowClick} disabled={!!openPoll || busy !== null}
+              <button type="button" className={`${primaryButton} ml-auto px-4 py-2`} onClick={askNowClick} disabled={!!openPoll || busy !== null || !!session?.ended}
                 title={openPoll ? "Wait for the current poll to finish" : "Send the best unused question now"}>
                 Ask now
               </button>
@@ -351,8 +403,9 @@ export default function LiveSection({ lectureId }: { lectureId: string }) {
           )}
         </div>
 
-        {/* 4. Slide and captions */}
+        {/* 4. Joining, slide and captions */}
         <div className="space-y-4">
+          <JoinCard lectureId={lectureId} session={session} onSession={setSession} />
           <Card>
             <div className="flex items-center gap-2">
               <button type="button" className={secondaryButton} onClick={() => changeSlide(slide - 1)} disabled={slide <= 1} aria-label="Previous slide">

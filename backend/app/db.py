@@ -69,6 +69,11 @@ CREATE TABLE IF NOT EXISTS poll_alerts (
     poll_id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS topic_summaries (
     poll_id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS join_sessions (
+    code TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, started_at TEXT NOT NULL,
+    joins_open INTEGER NOT NULL, ended_at TEXT);
+CREATE TABLE IF NOT EXISTS guests (
+    user_id TEXT PRIMARY KEY, lecture_id TEXT NOT NULL, code TEXT NOT NULL, joined_at TEXT NOT NULL);
 """
 
 _ready = False
@@ -164,8 +169,10 @@ def _sync_accounts(conn: sqlite3.Connection) -> None:
     override = os.environ.get("DEMO_PASSWORD") or None
     keep = [a["id"] for a in accounts]
     marks = ",".join("?" * len(keep))
-    conn.execute(f"DELETE FROM sessions WHERE user_id NOT IN ({marks})", keep)
-    conn.execute(f"DELETE FROM users WHERE id NOT IN ({marks})", keep)
+    # Guests who joined by QR code are not in the file, and must survive a restart.
+    guests = "SELECT user_id FROM guests"
+    conn.execute(f"DELETE FROM sessions WHERE user_id NOT IN ({marks}) AND user_id NOT IN ({guests})", keep)
+    conn.execute(f"DELETE FROM users WHERE id NOT IN ({marks}) AND id NOT IN ({guests})", keep)
     conn.execute("UPDATE users SET username = NULL")  # so usernames can move between accounts
     for a in accounts:
         user = m.User(id=a["id"], role=a["role"], display_name=a["display_name"])
@@ -223,10 +230,74 @@ def delete_session(token: str) -> None:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (security.hash_token(token),))
 
 
-def student_ids() -> set[str]:
+def student_ids(lecture_id: str | None = None) -> set[str]:
+    """The demo student accounts, plus the guests who joined `lecture_id` (if given)."""
     with connect() as conn:
-        rows = conn.execute("SELECT id FROM users WHERE role = 'student'").fetchall()
-    return {r["id"] for r in rows}
+        rows = conn.execute(
+            "SELECT id FROM users WHERE role = 'student' AND id NOT IN (SELECT user_id FROM guests)").fetchall()
+        guests = conn.execute("SELECT user_id FROM guests WHERE lecture_id = ?", (lecture_id,)).fetchall() if lecture_id else []
+    return {r["id"] for r in rows} | {r["user_id"] for r in guests}
+
+
+# ---------- Joining by QR code ----------
+
+def create_join_session(lecture_id: str, code: str) -> dict:
+    with connect() as conn:
+        conn.execute("INSERT INTO join_sessions (code, lecture_id, started_at, joins_open, ended_at) VALUES (?, ?, ?, 1, NULL)",
+                     (code, lecture_id, now()))
+    return join_session(code)
+
+
+def join_session(code: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM join_sessions WHERE code = ?", (code,)).fetchone()
+    return dict(row) if row else None
+
+
+def latest_join_session(lecture_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM join_sessions WHERE lecture_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1",
+                           (lecture_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_joins_open(code: str, joins_open: bool) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE join_sessions SET joins_open = ? WHERE code = ? AND ended_at IS NULL", (int(joins_open), code))
+
+
+def end_join_session(code: str) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE join_sessions SET joins_open = 0, ended_at = COALESCE(ended_at, ?) WHERE code = ?", (now(), code))
+
+
+def lecture_ended(lecture_id: str) -> bool:
+    """The lecturer ended the lecture, and has not started a new session since."""
+    latest = latest_join_session(lecture_id)
+    return latest is not None and latest["ended_at"] is not None
+
+
+def add_guest(lecture_id: str, code: str) -> m.User:
+    """A new anonymous student who can use only this lecture. No name, username or password."""
+    user = m.User(id=new_id("g"), role="student", display_name="", lecture_id=lecture_id)
+    with connect() as conn:
+        conn.execute("INSERT INTO users (id, role, doc, username, password_hash) VALUES (?, 'student', ?, NULL, NULL)",
+                     (user.id, _dump(user)))
+        conn.execute("INSERT INTO guests (user_id, lecture_id, code, joined_at) VALUES (?, ?, ?, ?)",
+                     (user.id, lecture_id, code, now()))
+    return user
+
+
+def guest_code(user_id: str) -> str | None:
+    """The join code a guest used; None for a demo account."""
+    with connect() as conn:
+        row = conn.execute("SELECT code FROM guests WHERE user_id = ?", (user_id,)).fetchone()
+    return row["code"] if row else None
+
+
+def count_guests(code: str) -> int:
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM guests WHERE code = ?", (code,)).fetchone()[0]
 
 
 # ---------- Lectures ----------

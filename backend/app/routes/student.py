@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 import models as m
 from app import db
-from app.deps import student_user
+from app.deps import lecture_access, student_user
 from app.games import marking
 
 router = APIRouter(dependencies=[Depends(student_user)])
@@ -28,13 +28,17 @@ def released_game_or_404(game_id: str) -> m.Game:
 
 
 @router.get("/student/lectures", response_model=list[m.Lecture])
-def student_lectures() -> list[m.Lecture]:
+def student_lectures(user: m.User = Depends(student_user)) -> list[m.Lecture]:
+    if user.lecture_id is not None:  # a guest: only the lecture they joined, games or not
+        lecture = db.get_lecture(user.lecture_id)
+        return [lecture] if lecture else []
     with_games = db.lecture_ids_with_released_games()
     return [lec for lec in db.list_lectures() if lec.id in with_games]
 
 
 @router.get("/student/lectures/{lecture_id}/games", response_model=list[m.StudentGame])
-def student_games(lecture_id: str) -> list[m.StudentGame]:
+def student_games(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.StudentGame]:
+    lecture_access(user, lecture_id)
     if db.get_lecture(lecture_id) is None:
         raise HTTPException(404, "Lecture not found")
     return [for_student(g) for g in db.get_games(lecture_id, released_only=True)]
@@ -42,7 +46,7 @@ def student_games(lecture_id: str) -> list[m.StudentGame]:
 
 @router.post("/student/games/{game_id}/open", status_code=204)
 def open_game(game_id: str, user: m.User = Depends(student_user)) -> Response:
-    released_game_or_404(game_id)
+    lecture_access(user, released_game_or_404(game_id).lecture_id)
     db.record_open(user.id, game_id)
     return Response(status_code=204)
 
@@ -52,6 +56,7 @@ def progress(game_id: str, user: m.User = Depends(student_user)) -> list[m.ItemP
     """This student's latest result for each item they have tried, rebuilt from their stored
     attempts, so the page looks the same after a refresh (B4)."""
     game = released_game_or_404(game_id)
+    lecture_access(user, game.lecture_id)
     latest = {a.item_id: a for a in db.get_attempts(game_id, user.id)}  # oldest first, so last wins
     out = []
     for item in game.items:
@@ -78,10 +83,11 @@ def _answered(poll: m.Poll, user: m.User) -> bool:
 
 
 @router.get("/student/lectures/{lecture_id}/poll", response_model=m.StudentPoll | None)
-async def current_poll(lecture_id: str) -> m.StudentPoll | None:
+async def current_poll(lecture_id: str, user: m.User = Depends(student_user)) -> m.StudentPoll | None:
     """The poll open now for this lecture, without its answer, or null."""
     from app import live
 
+    lecture_access(user, lecture_id)
     if db.get_lecture(lecture_id) is None:
         raise HTTPException(404, "Lecture not found")
     await live.close_due(lecture_id)
@@ -99,6 +105,7 @@ async def answer_poll(poll_id: str, body: m.PollAnswerIn, user: m.User = Depends
     from app import live
 
     poll = _poll_or_404(poll_id)
+    lecture_access(user, poll.lecture_id)
     await live.close_due(poll.lecture_id)
     poll = db.get_poll(poll_id)
     if poll.status != "open":
@@ -126,6 +133,7 @@ async def answer_poll(poll_id: str, body: m.PollAnswerIn, user: m.User = Depends
 def why(poll_id: str, user: m.User = Depends(student_user)) -> m.Feedback:
     """The explanation and slide quote, only after answering. Recorded as a Why press (once)."""
     poll = _poll_or_404(poll_id)
+    lecture_access(user, poll.lecture_id)
     if not _answered(poll, user):
         raise HTTPException(409, "Answer the poll first")
     db.add_press(m.PollPress(user_id=user.id, poll_id=poll.id, kind="why", at=db.now()))
@@ -138,8 +146,42 @@ def confused(poll_id: str, user: m.User = Depends(student_user)) -> Response:
     from app import live
 
     poll = _poll_or_404(poll_id)
+    lecture_access(user, poll.lecture_id)
     if not _answered(poll, user):
         raise HTTPException(409, "Answer the poll first")
     if db.add_press(m.PollPress(user_id=user.id, poll_id=poll.id, kind="confused", at=db.now())):
         live.check_alert(poll)
     return Response(status_code=204)
+
+
+# ---------- The student's lecture page ----------
+
+@router.get("/student/lectures/{lecture_id}/status", response_model=m.StudentLecture)
+def lecture_status(lecture_id: str, user: m.User = Depends(student_user)) -> m.StudentLecture:
+    """Title, whether a session is running, and whether the lecturer ended the lecture."""
+    lecture_access(user, lecture_id, allow_ended=True)
+    lecture = db.get_lecture(lecture_id)
+    if lecture is None:
+        raise HTTPException(404, "Lecture not found")
+    latest = db.latest_join_session(lecture_id)
+    ended = latest is not None and latest["ended_at"] is not None
+    return m.StudentLecture(lecture_id=lecture_id, title=lecture.title, live=latest is not None and not ended, ended=ended)
+
+
+@router.get("/student/lectures/{lecture_id}/recap", response_model=list[m.PollRecap])
+def recap(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.PollRecap]:
+    """This student's own answered polls in this lecture, newest first. Only polls they answered,
+    so a right answer is never shown for a poll they did not try."""
+    lecture_access(user, lecture_id, allow_ended=True)
+    out = []
+    for poll in db.get_polls(lecture_id):
+        mine = db.get_attempts(poll.id, user.id)
+        question = db.get_question(poll.question_id)
+        if not mine or question is None:
+            continue
+        a = mine[0]
+        words = {o.id: o.text for o in question.item.options}
+        out.append(m.PollRecap(poll_id=poll.id, prompt=poll.prompt, your_answer=words.get(a.response, a.response),
+                               right_answer=words.get(question.key.response, question.key.response), correct=a.correct,
+                               explanation=question.feedback.explanation, at=a.at))
+    return sorted(out, key=lambda r: r.at, reverse=True)

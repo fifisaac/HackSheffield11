@@ -170,7 +170,7 @@ def dashboard(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.Dashb
             if all(marking.is_finished(item, tries.get((user, item.id), [])) for item in game.items)
         )
         games.append(m.GameEngagement(game_id=game.game_id, opened=len(opened), completed=completed))
-    students = db.student_ids()  # accounts removed from demo_accounts.json no longer count
+    students = db.student_ids(lecture_id)  # demo accounts still in the file, plus this lecture's guests
     return m.Dashboard(
         students_total=len(students),
         students_active=len(active & students),

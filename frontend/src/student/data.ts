@@ -3,7 +3,7 @@ import sampleLecture from "../../../contracts/samples/lecture.json";
 import sampleProgress from "../../../contracts/samples/progress.json";
 import sampleGames from "../../../contracts/samples/student_games.json";
 import { api } from "../shared/api";
-import type { AnswerIn, AnswerOut, ItemProgress, Lecture, StudentGame } from "../shared/contracts";
+import type { AnswerIn, AnswerOut, ItemProgress, Lecture, PollRecap, StudentGame, StudentLecture } from "../shared/contracts";
 
 // With no backend running (sample mode, or the server is down), fall back to contracts/samples/.
 // `sample` tells the screen which one it got, so it can say so.
@@ -72,4 +72,16 @@ export function answer(body: AnswerIn, sample: boolean): Promise<AnswerOut> {
 /** An item is finished when it was answered correctly or the answer was revealed. */
 export function isFinished(p: ItemProgress): boolean {
   return p.result.correct || p.result.answer !== null || p.result.tries_left <= 0;
+}
+
+/** The lecture's title, and whether it is live or the lecturer has ended it. */
+export function getStatus(lectureId: string): Promise<Loaded<StudentLecture>> {
+  const sample: StudentLecture = { lecture_id: lectureId, title: (sampleLecture as Lecture).title, live: true, ended: false };
+  return withSample(() => api<StudentLecture>(`/student/lectures/${encodeURIComponent(lectureId)}/status`), sample);
+}
+
+/** This student's own answered polls, newest first. Nothing about anyone else. */
+export function getRecap(lectureId: string, sample: boolean): Promise<PollRecap[]> {
+  if (sample) return Promise.resolve([]);
+  return api<PollRecap[]>(`/student/lectures/${encodeURIComponent(lectureId)}/recap`);
 }

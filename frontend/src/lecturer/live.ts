@@ -5,6 +5,7 @@
 import { api } from "../shared/api";
 import type {
   CheckInQuestion,
+  JoinSession,
   LiveOut,
   Poll,
   PollAlert,
@@ -40,6 +41,23 @@ export const rejectSuggestion = (id: string, suggestionId: string) =>
   api(`${lecture(id)}/suggestions/${encodeURIComponent(suggestionId)}/reject`, { method: "POST" });
 
 export const askNow = (id: string) => api<Poll>(`${lecture(id)}/ask-now`, { method: "POST" });
+
+// ---------- Joining by QR code, and ending the lecture ----------
+
+export const loadSession = (id: string) => api<JoinSession | null>(`${lecture(id)}/session`);
+export const startSession = (id: string) => api<JoinSession>(`${lecture(id)}/start_session`, { method: "POST" });
+export const stopJoins = (id: string) => api<JoinSession>(`${lecture(id)}/stop_joins`, { method: "POST" });
+export const endLecture = (id: string) => api<JoinSession>(`${lecture(id)}/end`, { method: "POST" });
+
+/** The link phones open: PUBLIC_URL from the server, or this page's own address as a fallback. */
+export function joinLink(session: JoinSession): { url: string; phonesCanReach: boolean } {
+  const url = session.join_url ?? `${location.origin}/join/${session.code}`;
+  const host = new URL(url).hostname;
+  return { url, phonesCanReach: !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host) };
+}
+
+/** "K7MPQ2XH" -> "K7MP-Q2XH" */
+export const prettyCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
 export const stopPoll = (pollId: string) => api<Poll>(`/polls/${encodeURIComponent(pollId)}/stop`, { method: "POST" });
 

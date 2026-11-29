@@ -46,7 +46,7 @@ assert "set-cookie" not in bad.headers
 r = anon.post("/api/login", json={"username": "lecturer", "password": "lecturer-demo"}); ok(r)
 cookie = r.headers["set-cookie"].lower()
 assert "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie, cookie
-assert r.json() == {"id": "u_lec", "role": "lecturer", "display_name": "Dr Helen Carter"}, r.json()
+assert r.json() == {"id": "u_lec", "role": "lecturer", "display_name": "Dr Helen Carter", "lecture_id": None}, r.json()
 assert "scrypt" not in r.text and "password" not in r.text
 lec = anon
 stu = client(" Student ", "student-demo")  # usernames ignore case and outer spaces
@@ -61,7 +61,7 @@ OTHER_ROLE = {lectures: stu, facts: stu, games: stu, student: lec, answers: lec,
 swept = 0
 for module, other in OTHER_ROLE.items():
     for route in module.router.routes:
-        if not isinstance(route, APIRoute) or route.path == "/login":
+        if not isinstance(route, APIRoute) or route.path in ("/login", "/join/{code}"):  # open to anyone
             continue
         path = "/api" + route.path.format(**ARGS)
         for method in route.methods:
@@ -69,7 +69,7 @@ for module, other in OTHER_ROLE.items():
             if other is not None:
                 ok(other.request(method, path), 403)
             swept += 1
-assert swept == 32, swept  # 20 + rename + 7 live lecturer routes + 4 live student routes
+assert swept == 38, swept  # 20 + rename + 7 live lecturer + 4 live student + 4 join session + status, recap
 print(f"role checks ok on {swept} routes")
 
 # Logout ends the session, even if the old cookie is replayed.
@@ -826,6 +826,69 @@ check(LV + "/ask-now", None, "post", 409)
 check(f"/api/polls/{p4['id']}/stop", m.Poll, "post")
 os.environ.pop("SAMPLE_AGENTS")
 print("live check-in rules ok")
+
+# ---------- Joining by QR code: anonymous guests tied to one lecture ----------
+os.environ["PUBLIC_URL"] = "http://192.168.1.5:5173/"
+assert check(LV + "/session", None).json() is None, "no session started yet"
+js = check(LV + "/start_session", m.JoinSession, "post").json()
+assert js["join_url"] == f"http://192.168.1.5:5173/join/{js['code']}" and js["joins_open"] and not js["ended"] and js["joined"] == 0, js
+assert len(js["code"]) == 8 and not set(js["code"]) & set("01OIL"), js["code"]
+assert check(LV + "/start_session", m.JoinSession, "post").json()["code"] == js["code"], "one code while it runs"
+check(LV + "/start_session", None, "post", 404, c=lec2)
+ok(client().post("/api/join/NOSUCH12"), 404)
+g = client()
+r = g.post(f"/api/join/{js['code'][:4].lower()}-{js['code'][4:]}")  # as typed: any case, with the dash
+ok(r)
+assert r.json() == {"lecture_id": lv} and "httponly" in r.headers["set-cookie"].lower()
+me = g.get("/api/me").json()
+assert me["role"] == "student" and me["lecture_id"] == lv and me["display_name"] == "", me
+ok(g.post(f"/api/join/{js['code']}"))
+assert g.get("/api/me").json()["id"] == me["id"], "a rescan keeps the same guest"
+assert check(LV + "/session", m.JoinSession).json()["joined"] == 1, "nobody counted twice"
+# A guest sees and uses only their lecture, even with no game released.
+assert [l["id"] for l in check("/api/student/lectures", list[m.Lecture], c=g).json()] == [lv]
+check("/api/student/lectures/lec_demo/games", None, "get", 404, c=g)
+check("/api/student/lectures/lec_demo/poll", None, "get", 404, c=g)
+check("/api/student/games/g_odd/progress", None, "get", 404, c=g)
+ok(g.post("/api/answers", json={"game_id": "g_odd", "item_id": "i1", "response": "x"}), 404)
+check(f"/api/student/lectures/{lv}/games", list[m.StudentGame], c=g)
+st = check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=g).json()
+assert st["live"] and not st["ended"] and st["title"] == "Live check-ins", st
+# Own recap only.
+gp = check(LV + "/ask-now", m.Poll, "post").json()
+sp = check(f"/api/student/lectures/{lv}/poll", m.StudentPoll, c=g).json()
+out = check(f"/api/student/polls/{sp['poll_id']}/answer", m.PollAnswerOut, "post", c=g, json={"response": sp["item"]["options"][0]["id"]}).json()
+rc = check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).json()
+assert len(rc) == 1 and rc[0]["correct"] == out["correct"] and rc[0]["right_answer"] == out["answer_text"], rc
+assert gp["id"] not in {x["poll_id"] for x in check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=stu).json()}
+check(f"/api/student/lectures/{lv}/recap", None, "get", 403, c=lec)
+demo_students = {u["id"] for u in json.loads((REPO / "backend/app/demo_accounts.json").read_text())["accounts"] if u["role"] == "student"}
+assert check(LV + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students) + 1, "guests count in their lecture"
+assert check(L + "/dashboard", m.Dashboard).json()["students_total"] == len(demo_students), "but not in other lectures"
+# Stop new joins: new guests refused, the same guest may rescan.
+assert not check(LV + "/stop_joins", m.JoinSession, "post").json()["joins_open"]
+ok(client().post(f"/api/join/{js['code']}"), 403)
+ok(g.post(f"/api/join/{js['code']}"))
+# A restart keeps guests and their logins (demo accounts are re-synced from the file).
+db._ready = False
+assert g.get("/api/me").json()["id"] == me["id"], "guests survive a restart"
+# End lecture: the open poll closes, joins stop, guests lose polls and games but keep their recap.
+ended = check(LV + "/end", m.JoinSession, "post").json()
+assert ended["ended"] and not ended["joins_open"] and ended["ended_at"], ended
+assert db.get_poll(gp["id"]).status == "closed", "the open poll closed"
+check(LV + "/ask-now", None, "post", 409)
+check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
+check(f"/api/student/lectures/{lv}/games", None, "get", 410, c=g)
+assert check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=g).json()["ended"]
+assert len(check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).json()) == 1
+ok(client().post(f"/api/join/{js['code']}"), 410)
+# A new session reopens the lecture with a new code; the old guests stay out.
+js2 = check(LV + "/start_session", m.JoinSession, "post").json()
+assert js2["code"] != js["code"] and not js2["ended"] and js2["joined"] == 0
+check(f"/api/student/lectures/{lv}/poll", None, "get", 410, c=g)
+assert not check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=stu).json()["ended"]
+os.environ.pop("PUBLIC_URL")
+print("QR join ok")
 
 # ---------- Live socket (B8 part 2): scripted speech, fake clock, no microphone or AI ----------
 import time as _time

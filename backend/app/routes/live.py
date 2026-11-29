@@ -4,6 +4,9 @@ Every route checks the lecture is the caller's own (404 otherwise, as for every 
 The live socket (routes/live_socket.py) is told when a poll opens or stops here.
 """
 
+import os
+import secrets
+
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 import models as m
@@ -30,8 +33,74 @@ class LivePolls(m.Model):
 
 
 def _no_open_poll(lecture_id: str) -> None:
+    if db.lecture_ended(lecture_id):
+        raise HTTPException(409, "This lecture has ended. Start a new session to ask again.")
     if live.open_now(lecture_id) is not None:
         raise HTTPException(409, "A poll is already open")
+
+
+# ---------- Joining by QR code ----------
+
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L look-alikes
+
+
+def _session_out(row: dict) -> m.JoinSession:
+    public = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    return m.JoinSession(
+        lecture_id=row["lecture_id"], code=row["code"], join_url=f"{public}/join/{row['code']}" if public else None,
+        joins_open=bool(row["joins_open"]), ended=row["ended_at"] is not None, joined=db.count_guests(row["code"]),
+        started_at=row["started_at"], ended_at=row["ended_at"],
+    )
+
+
+@router.get("/lectures/{lecture_id}/session", response_model=m.JoinSession | None)
+def join_session(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.JoinSession | None:
+    """The lecture's latest join session (with how many joined), or null if none was started."""
+    _lecture_or_404(lecture_id, user)
+    row = db.latest_join_session(lecture_id)
+    return _session_out(row) if row else None
+
+
+@router.post("/lectures/{lecture_id}/start_session", response_model=m.JoinSession)
+def start_session(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.JoinSession:
+    """Lets students join. Reopens joins on the running session, or starts a new one (a new code)
+    if there is none or the lecture was ended."""
+    _lecture_or_404(lecture_id, user)
+    row = db.latest_join_session(lecture_id)
+    if row is not None and row["ended_at"] is None:
+        db.set_joins_open(row["code"], True)
+        return _session_out(db.join_session(row["code"]))
+    code = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
+    return _session_out(db.create_join_session(lecture_id, code))
+
+
+@router.post("/lectures/{lecture_id}/stop_joins", response_model=m.JoinSession)
+def stop_joins(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.JoinSession:
+    """No new guests; those already in stay."""
+    _lecture_or_404(lecture_id, user)
+    row = db.latest_join_session(lecture_id)
+    if row is None or row["ended_at"] is not None:
+        raise HTTPException(409, "No session is running")
+    db.set_joins_open(row["code"], False)
+    return _session_out(db.join_session(row["code"]))
+
+
+@router.post("/lectures/{lecture_id}/end", response_model=m.JoinSession)
+async def end_lecture(lecture_id: str, user: m.User = Depends(lecturer_user)) -> m.JoinSession:
+    """Ends the lecture for everyone: closes any open poll, stops joins, and from now on guests
+    can no longer use polls or games (their recap stays). A new session starts afresh."""
+    _lecture_or_404(lecture_id, user)
+    await live.close_due(lecture_id)
+    open_poll = live.open_now(lecture_id)
+    if open_poll is not None:
+        closed = await live.close(open_poll.id)
+        if closed is not None:
+            await live.push(lecture_id, {"type": "poll_results", "result": live.stats(closed).model_dump()})
+    row = db.latest_join_session(lecture_id)
+    if row is None or row["ended_at"] is not None:  # never started: record the end all the same
+        row = db.create_join_session(lecture_id, "".join(secrets.choice(CODE_LETTERS) for _ in range(8)))
+    db.end_join_session(row["code"])
+    return _session_out(db.join_session(row["code"]))
 
 
 @router.get("/lectures/{lecture_id}/questions", response_model=list[m.CheckInQuestion])

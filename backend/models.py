@@ -103,7 +103,8 @@ Fact = Annotated[
 class User(Model):
     id: str
     role: Literal["student", "lecturer"]
-    display_name: str
+    display_name: str  # empty for a guest: guests are anonymous
+    lecture_id: str | None = None  # a guest who joined by QR code: the one lecture they can use
 
 
 class LoginIn(Model):
@@ -431,4 +432,48 @@ class TopicSummary(Model):
     fact_id: str
     text: str
     source: Literal["ai", "template"]  # template when the AI failed, was slow, or said too much
+    at: str
+
+
+# ---------- Joining by QR code ----------
+# The lecturer starts a session; its code (in a QR code) lets anyone join that one lecture as an
+# anonymous guest: no name, email or password. Ending the lecture closes it for good.
+
+class JoinSession(Model):
+    """A lecture's join code, for the lecturer."""
+
+    lecture_id: str
+    code: str  # 8 letters and digits without look-alikes, shown as XXXX-XXXX
+    join_url: str | None  # PUBLIC_URL + /join/CODE; None if PUBLIC_URL is not set
+    joins_open: bool  # false after Stop new joins (guests already in stay)
+    ended: bool  # the lecturer ended the lecture: guests can no longer use polls or games
+    joined: int  # guests who joined with this code. A count only, never who.
+    started_at: str
+    ended_at: str | None = None
+
+
+class JoinOut(Model):
+    """POST /join/{code}: the lecture the new (or returning) guest belongs to."""
+
+    lecture_id: str
+
+
+class StudentLecture(Model):
+    """The student page's view of its lecture."""
+
+    lecture_id: str
+    title: str
+    live: bool  # a join session is running
+    ended: bool  # the lecturer ended the lecture
+
+
+class PollRecap(Model):
+    """One poll this student answered, for their own recap. Never about other students."""
+
+    poll_id: str
+    prompt: str
+    your_answer: str  # the option's words
+    right_answer: str
+    correct: bool
+    explanation: str
     at: str

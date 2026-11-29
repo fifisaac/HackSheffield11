@@ -15,7 +15,9 @@ type Phase = "question" | "sending" | "result" | "closed";
 
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export default function LivePoll({ lectureId, sample, who }: { lectureId: string; sample: boolean; who: string }) {
+export default function LivePoll({ lectureId, sample, who, onAnswered }: {
+  lectureId: string; sample: boolean; who: string; onAnswered?: () => void;
+}) {
   const [poll, setPoll] = useState<StudentPoll | null>(null);
   const [phase, setPhase] = useState<Phase>("question");
   const [picked, setPicked] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export default function LivePoll({ lectureId, sample, who }: { lectureId: string
       const out = await answerPoll(poll.poll_id, optionId, sample);
       remember((m) => { m.answered[poll.poll_id] = out; });
       setResult(out);
+      onAnswered?.();
       setPhase("result");
     } catch (e) {
       if (e instanceof PollError && e.status === 409 && /already answered/i.test(e.detail)) {
