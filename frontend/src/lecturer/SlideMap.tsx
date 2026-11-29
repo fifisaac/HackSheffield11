@@ -14,7 +14,7 @@ export default function SlideMap({ facts, results }: { facts: Fact[]; results: F
   if (totals.size === 0) return null;
   return (
     <section aria-labelledby="slide-map">
-      <h2 id="slide-map">Where the trouble is, slide by slide</h2>
+      <h2 id="slide-map" className="text-lg font-semibold">Where the trouble is, slide by slide</h2>
       <ol className="slidemap">
         {[...totals].sort((a, b) => a[0] - b[0]).map(([slide, t]) => {
           const wrong = Math.round(((t.tries - t.right) / t.tries) * 100);

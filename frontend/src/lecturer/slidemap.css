@@ -3,7 +3,7 @@
 @layer components {
   .slidemap li {
     display: grid;
-    grid-template-columns: 5.5rem 1fr 9rem;
+    grid-template-columns: 4.5rem minmax(4rem, 1fr) minmax(0, 8rem);
     align-items: center;
     gap: 10px;
     padding: 3px 0;
