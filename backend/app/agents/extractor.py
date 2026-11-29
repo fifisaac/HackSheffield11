@@ -58,13 +58,15 @@ Return facts of these types:
   slide's words). Not for a list whose order does not matter.
 - category (odd one out: three members of one group and one of another). At least
   2 groups, and at least one group with 3 or more members. Members are short names
-  of things, 1 to 4 words, e.g. "Compile time", "Python", "Heap". Never use the
-  cells or rows of a table as members: a row of different properties of one thing
-  ("Program termination", "Global, File, or Module") is not a group. Use the things
-  the table compares as members only if the slide groups them.
+  of things, 1 to 4 words, e.g. "Compile time", "Python", "Heap". Look for every
+  grouping the slides make: kinds of something, things a slide contrasts, and what a
+  table says about each thing it compares. From a table, a group is one thing (a row
+  or column heading, e.g. "Stack") and its members are the short items in its cells,
+  split where a cell lists several ("Function call / Block entry" gives "Function
+  call" and "Block entry"). Never use a whole sentence or a long cell as a member.
 - claim (true or false): a statement a student marks true or false, with a short
-  explanation. Write at least 10 across the lecture where the slides allow, at least
-  4 of them false. A false claim changes one detail of what the slide says, so the
+  explanation. Write one or two for each slide that teaches something, about a third
+  of them false. A false claim changes one detail of what the slide says, so the
   slide shows it is false. Keep each to one idea and under 25 words.
 
 Rules:
@@ -437,7 +439,7 @@ _ASK = {
     "definition": "more definitions. Each term is letters only (spaces or a hyphen are fine), at most 15 letters",
     "claim": "more claims, some true and some false",
     "category": "more categories with one group of 3 or more members and at least one other group; "
-                "members are short names of 1 to 4 words, never table cells",
+                "members are short names of 1 to 4 words, never whole sentences",
     "process": "more processes with at least 3 ordered steps, each step at most 10 words",
 }
 

@@ -11,6 +11,7 @@ from app.games import crossword as cw
 from app.games.router import MIN_GROUP, MIN_STEPS, SHORT_OPTION, odd_pairings, squash, word_count
 
 MAX_ODD = 8      # questions per odd one out game
+ODD_REUSE = 2    # questions one odd member may answer, each with a different three from a group of 4+
 MAX_CLAIMS = 10  # questions per true or false game
 MAX_STEPS = 10   # longer processes are too fiddly to put in order
 
@@ -44,20 +45,28 @@ def _short(pairings: list) -> list:
 async def odd_one_out(lecture_id: str, facts: list[m.CategoryFact | m.ProcessFact]) -> list[m.Game]:
     """Each question: three members of one group (or steps of one process) and one from another."""
     pairings = _short(odd_pairings(facts))
-    choices = [(f, name, members, other, odd) for f, name, members, other, odds in pairings for odd in odds]
+    # a group of 4+ can make the same odd one out again with three different others
+    choices = [(f, name, members, other, odd) for f, name, members, other, odds in pairings for odd in odds
+               for _ in range(1 if len(members) == MIN_GROUP else ODD_REUSE)]
     rng.shuffle(choices)
-    # spread the questions: every group gets one before any group gets a second
-    count: dict[tuple, int] = {}
-    turn = []
-    for f, name, _, other, _ in choices:
-        turn.append(count.get((f.id, name), 0))
-        count[(f.id, name)] = turn[-1] + 1
-    choices = [c for _, c in sorted(zip(turn, choices), key=lambda pair: pair[0])]
+    # spread the questions: each odd one, then each group, gets a turn before any gets a second
+    used_odd: dict[str, int] = {}
+    used_group: dict[tuple, int] = {}
+    order = []
+    for c in choices:
+        f, name, _, _, odd = c
+        order.append(((used_odd.get(squash(odd), 0), used_group.get((f.id, name), 0)), c))
+        used_odd[squash(odd)] = used_odd.get(squash(odd), 0) + 1
+        used_group[(f.id, name)] = used_group.get((f.id, name), 0) + 1
+    choices = [c for _, c in sorted(order, key=lambda pair: pair[0])]
     items, key, seen = [], {}, set()
     for f, name, members, other, odd in choices:
         if len(items) == MAX_ODD:
             break
-        picks = rng.sample(members, 3) + [odd]
+        for _ in range(5):  # a fresh set of three, if this one was asked already
+            picks = rng.sample(members, 3) + [odd]
+            if frozenset(map(squash, picks)) not in seen:
+                break
         if frozenset(map(squash, picks)) in seen:
             continue
         seen.add(frozenset(map(squash, picks)))
