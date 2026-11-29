@@ -10,12 +10,14 @@ Nothing below is merged. Each idea is separate: take it or close it.
 ## Built, for you to judge
 | PR | Idea | How to see it | Checked |
 |---|---|---|---|
-| 110 | Slide trouble map | Results tab | Build, text on screen; not looked at |
-| 111 | "Open next lecture with these" copy list | Results tab, once ideas have 3+ first tries | Build only |
+| 110 | Slide trouble map | Results tab | Build; looked at on a narrow screen, bars fixed |
+| 111 | "Open next lecture with these" copy list | Results tab, once ideas have 3+ first tries | Build; text seen on the demo lecture |
 | 112 | Print a blank crossword | Release page, open a crossword preview | Build and contents; not printed |
 | 113 | Near-duplicate facts report | `.venv\Scripts\python backend/tools/duplicates.py` | Run on local data; it found real pairs |
 
-110 and 111 both add to `ClassResults.tsx` in different places; if the second conflicts, keep both lines.
+110, 111 and 112 were merged together locally and built cleanly.
+
+PR 109 (Celia's, not part of this) says it is waiting for Person A's review and was left alone.
 
 ## Not built (would change core things)
 | Idea | What it is | Why it is interesting | What it would need |
