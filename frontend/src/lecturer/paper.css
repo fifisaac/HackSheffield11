@@ -1,0 +1,35 @@
+@layer theme, base, components, utilities;
+
+@layer components {
+  .paper-sheet {
+    display: none;
+  }
+  @media print {
+    body * {
+      visibility: hidden;
+    }
+    .paper-print {
+      display: none;
+    }
+    .paper-sheet, .paper-sheet * {
+      visibility: visible;
+    }
+    .paper-sheet {
+      display: block;
+      position: absolute;
+      inset: 0 0 auto 0;
+      font-size: 11pt;
+    }
+    .paper-grid {
+      display: grid;
+      grid-auto-rows: 7mm;
+      margin: 6mm 0;
+    }
+    .paper-cell {
+      border: 0.3mm solid #000;
+      margin: 0 -0.3mm -0.3mm 0;
+      font-size: 6pt;
+      padding-left: 0.4mm;
+    }
+  }
+}
