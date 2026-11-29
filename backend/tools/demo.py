@@ -5,6 +5,7 @@ r"""Demo helpers. Run from the repo root:
     .venv\Scripts\python backend/tools/demo.py restore [file]   put a copy back (newest if no file)
     .venv\Scripts\python backend/tools/demo.py reset            fresh database (stop the backend first)
     .venv\Scripts\python backend/tools/demo.py answers LECTURE  made-up class answers, marked "(demo data)"
+    .venv\Scripts\python backend/tools/demo.py clear-live LECTURE  a clean live start for one lecture (stop the backend first)
 
 restore and reset take a backup first, so nothing is lost. Keys are never printed.
 """
@@ -80,6 +81,42 @@ def reset() -> None:
     print("Database cleared. The sample lecture is loaded when the backend next starts.")
 
 
+def clear_live(lecture_id: str) -> None:
+    """Removes one lecture's rehearsal leftovers so a live demo starts clean: polls and the answers,
+    presses, alerts, summaries and decisions about them, live captions, points said aloud (and their
+    questions), join sessions and the guests who joined. Slides, facts, questions and games stay;
+    stopped questions become usable again. Takes a backup first."""
+    if listening(8000):
+        sys.exit("Stop the backend first (Ctrl+C in its terminal): it keeps live state in memory.")
+    if db.get_lecture(lecture_id) is None:
+        sys.exit(f"No lecture {lecture_id}.")
+    backup("before-clear-live")
+    with db.connect() as conn:
+        polls = [r[0] for r in conn.execute("SELECT id FROM polls WHERE lecture_id = ?", (lecture_id,))]
+        guests = [r[0] for r in conn.execute("SELECT user_id FROM guests WHERE lecture_id = ?", (lecture_id,))]
+        marks = ",".join("?" * len(polls)) or "''"
+        gmarks = ",".join("?" * len(guests)) or "''"
+        done = {
+            "answers to polls": conn.execute(f"DELETE FROM attempts WHERE game_id IN ({marks})", polls).rowcount,
+            "Why / Still confused presses": conn.execute(f"DELETE FROM poll_presses WHERE poll_id IN ({marks})", polls).rowcount,
+            "alerts": conn.execute("DELETE FROM poll_alerts WHERE lecture_id = ?", (lecture_id,)).rowcount,
+            "topic summaries": conn.execute("DELETE FROM topic_summaries WHERE lecture_id = ?", (lecture_id,)).rowcount,
+            "lecturer decisions": conn.execute("DELETE FROM poll_decisions WHERE lecture_id = ?", (lecture_id,)).rowcount,
+            "polls": conn.execute("DELETE FROM polls WHERE lecture_id = ?", (lecture_id,)).rowcount,
+            "live captions": conn.execute("DELETE FROM transcript WHERE lecture_id = ?", (lecture_id,)).rowcount,
+            "points said aloud": conn.execute("DELETE FROM facts WHERE lecture_id = ? AND instr(id, '_sp_') > 0", (lecture_id,)).rowcount,
+            "their questions": conn.execute("DELETE FROM questions WHERE lecture_id = ? AND instr(id, '_sq_') > 0", (lecture_id,)).rowcount,
+            "guest logins": conn.execute(f"DELETE FROM sessions WHERE user_id IN ({gmarks})", guests).rowcount,
+            "guests": conn.execute(f"DELETE FROM users WHERE id IN ({gmarks})", guests).rowcount,
+            "join sessions": conn.execute("DELETE FROM join_sessions WHERE lecture_id = ?", (lecture_id,)).rowcount,
+        }
+        conn.execute(f"DELETE FROM guests WHERE user_id IN ({gmarks})", guests)
+        conn.execute("UPDATE questions SET doc = json_set(doc, '$.stopped', json('false')) WHERE lecture_id = ?", (lecture_id,))
+    for what, n in done.items():
+        print(f"  removed {n:4d} {what}")
+    print("Clean. Start the backend, open the lecture, and show a new QR code (phones must scan it again).")
+
+
 def answers(lecture_id: str) -> None:
     """Gives the five demo students one finished try at most released items, so the results page
     has something to show. The lecture's title is marked so it cannot pass as a real class."""
@@ -143,5 +180,7 @@ if __name__ == "__main__":
         reset()
     elif command == "answers" and rest:
         answers(rest[0])
+    elif command == "clear-live" and rest:
+        clear_live(rest[0])
     else:
         sys.exit(__doc__)

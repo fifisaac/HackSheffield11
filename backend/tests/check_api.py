@@ -920,6 +920,7 @@ check(f"/api/student/lectures/{lv}/games", None, "get", 410, c=g)
 assert check(f"/api/student/lectures/{lv}/missed", None, c=stu).json() == [], "nothing to catch up on after the end"
 check(f"/api/student/polls/{gp['id']}/answer", None, "post", 409, c=stu, json={"response": "x"})
 assert check(f"/api/student/lectures/{lv}/status", m.StudentLecture, c=g).json()["ended"]
+assert all(x["poll_id"] != pl["id"] for x in check(f"/api/student/lectures/{lv}/missed", None, c=stu).json()), "old polls are not offered"
 assert len(check(f"/api/student/lectures/{lv}/recap", list[m.PollRecap], c=g).json()) == 1
 ok(client().post(f"/api/join/{js['code']}"), 410)
 # A new session reopens the lecture with a new code; the old guests stay out.

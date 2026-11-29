@@ -216,7 +216,9 @@ def recap(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.PollR
 async def missed_polls(lecture_id: str, user: m.User = Depends(student_user)) -> list[m.StudentPoll]:
     """Polls whose time ran out before this student answered, oldest first, to answer later.
     Only while the lecture is running: once the lecturer ends it, the list is empty and the
-    student sees their recap instead. Stopped polls are never offered."""
+    student sees their recap instead. Stopped polls are never offered. Only polls from the
+    current session, sent after the student joined: a phone joining today never sees last
+    night's rehearsal polls."""
     from app import live
 
     lecture_access(user, lecture_id)
@@ -225,9 +227,18 @@ async def missed_polls(lecture_id: str, user: m.User = Depends(student_user)) ->
     await live.close_due(lecture_id)
     if db.lecture_ended(lecture_id):
         return []
+    since = ""  # ISO times compare as text
+    latest = db.latest_join_session(lecture_id)
+    if latest is not None:
+        since = latest["started_at"]
+    if user.lecture_id is not None:  # a guest: also not before they joined
+        with db.connect() as conn:
+            row = conn.execute("SELECT joined_at FROM guests WHERE user_id = ?", (user.id,)).fetchone()
+        if row is not None:
+            since = max(since, row["joined_at"])
     out = []
     for poll in db.get_polls(lecture_id):
-        if poll.status != "closed" or db.get_attempts(poll.id, user.id):
+        if poll.status != "closed" or poll.sent_at < since or db.get_attempts(poll.id, user.id):
             continue
         question = db.get_question(poll.question_id)
         if question is None:
