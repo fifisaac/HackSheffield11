@@ -21,7 +21,7 @@ for q in qs:
     f = by_id[q.fact_id]
     ids = [o.id for o in q.item.options]
     assert q.key.response in ids and len(set(ids)) == len(ids), q.id
-    assert q.slide == int(f.source.ref) and q.source == "slide" and q.seconds == 20 and not q.stopped
+    assert q.slide == int(f.source.ref) and q.source == "slide" and q.seconds == 60 and not q.stopped
     assert q.item.id == q.id and len(q.item.prompt) <= 160
     if q.kind == "true_false":
         assert ids == ["true", "false"]

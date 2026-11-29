@@ -224,7 +224,7 @@ export type LiveOut =
 export type JoinSession = {
   lecture_id: string;
   code: string; // shown as XXXX-XXXX
-  join_url: string | null; // PUBLIC_URL + /join/CODE
+  join_url: string | null; // PUBLIC_URL (or this laptop's network address) + /join/CODE
   joins_open: boolean;
   ended: boolean;
   joined: number;

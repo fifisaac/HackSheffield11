@@ -1,23 +1,26 @@
 # Demo script (draft)
 
-About 2 minutes, matching the "Live demo" slide. Timings are guesses until rehearsed.
+About 3 minutes, matching the "Live demo" slide.
 
 ## Before
 1. `powershell -ExecutionPolicy Bypass -File start.ps1`
 2. `.venv\Scripts\python backend/tools/demo.py check`
 3. `.venv\Scripts\python backend/tools/demo.py backup`
-4. Have one lecture already uploaded, prepared and released. Do not rely on a live upload.
+4. Have the lecture already uploaded and prepared. Do not rely on a live upload.
 5. Two windows: lecturer, and a private window for the student.
 
-## Script
+## Script (tested 29 Nov)
 | Time | Who sees | Do | Say |
 |---|---|---|---|
-| 0:00 | Lecturer | Open the prepared lecture, Prepare tab | "The slides became facts, each with its quote. A second agent and a code check went through them." |
-| 0:25 | Lecturer | Review facts: show one quote beside its slide | "You can hide or edit anything." |
-| 0:40 | Student | Open a game; miss an odd one out once | "A miss says which slide to look at, then one more try." |
-| 1:05 | Student | Finish it; show the source and "Try these again" | "Every answer traces back to a slide." |
-| 1:20 | Lecturer | Live tab with the recorded lecture; Ask now | "Check-ins follow what is being said." |
-| 1:45 | Lecturer | Results tab | "Class totals only. No individual students." |
+| 0:00 | Lecturer | Lecture 5, Prepare tab | "The slides became checked facts, questions and games. Every fact has its quote." |
+| 0:20 | Lecturer | Live tab: **Show the QR code** | "Scan this. You join anonymously: no name, no account." |
+| 0:40 | Lecturer | **Start at slide 30**, Timing **Demo**, Polls **Auto + suggestions**; **Demo: listen to another tab**, recording at **1:08:30**, press play | "This is a real lecture. Watch the captions and the slide." |
+| 1:40 | Judges' phones | The Bernoulli question pops up by itself (about **1:09:27** in the recording) | "Nobody pressed anything: it waited for the topic to finish." |
+| 2:20 | Lecturer | The answers fill in live; the topic summary appears after the poll | "Class totals only, never who answered what." |
+| 2:40 | Lecturer | **End lecture**, then the Results tab | "Every phone now shows that student's own recap." |
+
+Before going on stage: stop the backend, run `demo.py clear-live <lecture id>`, start it again, and scan the new QR code.
+Do not press Ask now in the minute before 1:09:30: it would use the Bernoulli question first.
 
 ## If something fails
 | Problem | Do |

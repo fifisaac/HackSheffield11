@@ -116,7 +116,7 @@ def question(qid, fid, slide, kind, prompt, options, answer, explanation, source
             "feedback": {"explanation": explanation, "quote": f["source"]["quote"],
                          "slide": int(f["source"]["ref"]) if source == "slide" else None},
             "check": {"verdict": verdict, "reasons": list(reasons), "ai_reviewed": True},
-            "source": source, "seconds": 20, "stopped": False}
+            "source": source, "seconds": 60, "stopped": False}
 
 
 questions = [
