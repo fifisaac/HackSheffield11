@@ -8,7 +8,7 @@ import { answerPoll, getPoll, getWhy, PollError, readMemory, sendConfused, serve
 // or an open game, which stays as it was underneath). No sound. One tap answers.
 
 const CHECK_MS = 2000; // how often to look for a new poll while the page is visible
-const MAX_SECONDS = 20;
+const MAX_SECONDS = 120; // a poll never shows more time left than this
 const TIME_UP_CLOSE_MS = 3500;
 
 type Phase = "question" | "sending" | "result" | "closed";
@@ -99,6 +99,11 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
     return () => window.clearInterval(t);
   }, [poll]);
   const left = poll ? Math.min(MAX_SECONDS, Math.max(0, Math.ceil((Date.parse(poll.closes_at) - now) / 1000))) : 0;
+  // The bar drains from the time left when the question first appeared (the lecturer sets the length).
+  const [total, setTotal] = useState(MAX_SECONDS);
+  useEffect(() => {
+    if (poll) setTotal(Math.max(1, Math.min(MAX_SECONDS, Math.ceil((Date.parse(poll.closes_at) - serverNow()) / 1000))));
+  }, [poll?.poll_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Time ran out before answering: say so, then go.
   useEffect(() => {
@@ -174,7 +179,7 @@ export default function LivePoll({ lectureId, sample, who, onAnswered }: {
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!poll) return null;
-  const share = (left / MAX_SECONDS) * 100;
+  const share = Math.min(100, (left / total) * 100);
   const low = left <= 5;
 
   return (

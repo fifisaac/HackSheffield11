@@ -6,6 +6,7 @@ closing time, every lecturer decision, answers (Attempts with game_id = poll id)
 The lecturer only ever sees totals, and any count from 1 to 4 is sent as null (MIN_SHOWN).
 """
 
+import os
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -13,6 +14,10 @@ import models as m
 from app import db, pipeline
 from app.agents.timing import Timing
 from app.agents.topic_summary import make_alert
+
+# How long students have to answer a poll. Long enough to read and think without rushing; set
+# POLL_SECONDS in .env to change it. A question that asks for longer keeps its own time.
+POLL_SECONDS = max(10, int(os.environ.get("POLL_SECONDS", "45")))
 
 
 class Session:
@@ -79,7 +84,7 @@ def open_poll(lecture_id: str, question: m.CheckInQuestion, kind: str, prompt: s
     start = datetime.now(timezone.utc)
     poll = m.Poll(id=db.new_id("poll"), lecture_id=lecture_id, question_id=question.id, kind=kind,
                   prompt=prompt or question.item.prompt, sent_at=_iso(start),
-                  closes_at=_iso(start + timedelta(seconds=question.seconds)))
+                  closes_at=_iso(start + timedelta(seconds=max(question.seconds, POLL_SECONDS))))
     if not db.open_poll_if_none(poll):
         return None
     session(lecture_id).timing.opened(question.id)

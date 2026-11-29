@@ -83,6 +83,7 @@ Short polls during the lecture. Nothing is generated when a poll is sent.
 - **Auto polls** go straight to students: `pass` slide questions only, at strong moments (a topic finished, then a pause). Never in Suggestions only or Off.
 - **Suggested polls** go to the lecturer as a card (`PollSuggestion`): after a weak result (a follow-up), at medium moments, for points only said aloud (`speech`, never auto), and for `borderline` questions. The lecturer can ask, edit and ask, or reject. A card expires after about 30 s.
 - **One shared limit:** at most one student poll about every 5 minutes, and never two polls open at once. **Ask now** skips the 5-minute limit but never sends a `speech` question.
+- **Answer time:** a poll stays open `POLL_SECONDS` (default 45 s), so students can read and think without rushing.
 - **Stop poll** closes a poll early and marks its question `stopped`: it is never used again.
 - Every ask, edit (with the edited text), reject, expiry, Ask now and stop is stored (`PollDecision`).
 
