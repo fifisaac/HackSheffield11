@@ -55,6 +55,7 @@ The session is an HttpOnly cookie. The server checks the role on every route.
 | `GET /api/lectures` | lecturer | | `Lecture[]`: your own lectures, newest first, every stage |
 | `POST /api/lectures` | lecturer | PDF file, `title` | `Lecture` |
 | `GET /api/lectures/{id}` | lecturer | | `Lecture` |
+| `PATCH /api/lectures/{id}` | lecturer | `title` | `Lecture` (renamed) |
 | `GET /api/lectures/{id}/events` | lecturer | | stream of `Event` (SSE) |
 | `GET /api/lectures/{id}/slides` | lecturer | | `Slide[]` |
 | `POST /api/lectures/{id}/audio` | lecturer | audio file | `TranscriptSegment[]` |
@@ -92,7 +93,7 @@ Short polls during the lecture. Nothing is generated when a poll is sent.
 - **Instant alert** (`PollAlert`), plain code: once at least 5 have answered, under 60% correct or at least 20% pressed Still confused.
 - **Topic summary** (`TopicSummary`): when a poll closes and at least 5 answered, 1 to 2 sentences that only restate the numbers, within a few seconds. Written by AI, or by a template if the AI fails, is slow, or says more than the numbers; `source` says which.
 
-Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes and `{"type":"mode","mode":...}`. The server sends `LiveOut` messages (see `types.ts`).
+Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mono 16-bit PCM as binary frames, `{"type":"slide","number":N}` when the slide changes, `{"type":"mode","mode":...}` and `{"type":"pace","pace":"normal"|"demo"}` (demo: first poll after 20 s, then at most one a minute, for rehearsals). The server sends `LiveOut` messages (see `types.ts`). The slide follows the talk by itself: when the sentences move on to another slide, the server sends `{"type":"slide","number":N,"auto":true}`. The lecturer's own `slide` message wins for 30 s.
 
 | Method and path | Role | Send | Get back |
 |---|---|---|---|
@@ -107,6 +108,26 @@ Live socket `WS /api/lectures/{id}/live` (lecturer). The browser sends 16 kHz mo
 | `POST /api/student/polls/{id}/answer` | student | `PollAnswerIn` | `PollAnswerOut` (one try) |
 | `GET /api/student/polls/{id}/why` | student | | `Feedback`, and records a Why press |
 | `POST /api/student/polls/{id}/confused` | student | | records a Still confused press |
+
+## Joining by QR code
+
+The lecturer starts a session; its code (8 characters, shown as `XXXX-XXXX`, in a QR code built from `PUBLIC_URL`) lets students join **that one lecture** as anonymous guests: no name, email, username or password (`User.lecture_id` is set, `display_name` is empty).
+
+- A guest sees no lecture list and can use only their own lecture (anything else is a 404), even if no game is released.
+- Scanning again on the same browser returns the same guest, so nobody is counted twice. Guests survive a server restart.
+- **Stop new joins** refuses new guests; those already in stay.
+- **End lecture** closes any open poll, stops joins and ends the session. From then on guests get 410 from polls and games; their status and own recap stay readable, and the join link answers "This lecture has ended". Starting a new session gives a new code; earlier guests stay out.
+- A lecture's `students_total` counts the demo students plus that lecture's guests. The lecturer only sees how many joined, never who.
+
+| Method and path | Role | Send | Get back |
+|---|---|---|---|
+| `GET /api/lectures/{id}/session` | lecturer | | `JoinSession` or `null` |
+| `POST /api/lectures/{id}/start_session` | lecturer | | `JoinSession` (reopens joins, or a new code after an end) |
+| `POST /api/lectures/{id}/stop_joins` | lecturer | | `JoinSession` |
+| `POST /api/lectures/{id}/end` | lecturer | | `JoinSession` (ended) |
+| `POST /api/join/{code}` | anyone | | `JoinOut`, sets the guest's cookie (404 unknown, 403 joins closed, 410 ended) |
+| `GET /api/student/lectures/{id}/status` | student | | `StudentLecture` |
+| `GET /api/student/lectures/{id}/recap` | student | | `PollRecap[]`: only your own answered polls |
 
 ## Working agreements
 

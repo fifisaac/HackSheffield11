@@ -5,7 +5,9 @@ Browser -> server: binary frames of 16 kHz mono 16-bit PCM, {"type":"slide","num
 
 Audio goes to live_transcribe (A6) and is never stored. Each finished sentence gets a fresh id,
 is saved to the transcript, matched to the slide facts (LiveCoverage, A5) and given to the timing
-agent (A9), which may answer with an auto poll or a suggestion card. A sentence that is on topic
+agent (A9), which may answer with an auto poll or a suggestion card. The slide follows the talk
+(A10, SlideFollower): when the sentences move on to another slide, the lecture moves with them and
+the screens are told; the lecturer's own Prev / Next wins for 30 s. A sentence that is on topic
 but covers no known fact may become a spoken-point question in the background (A8), which can
 only ever be suggested. A tick once a second closes polls whose time is up, expires cards, spots
 pauses and pushes poll totals, alerts and summaries to the lecturer's screen.
@@ -21,6 +23,7 @@ from pydantic import TypeAdapter, ValidationError
 
 import models as m
 from app import db, live, pipeline
+from app.agents.slide_follow import SlideFollower
 from app.agents.timing import AutoPoll
 
 router = APIRouter()
@@ -76,6 +79,7 @@ class Live:
         self.flushed_after: float | None = None
         self.last_results = 0.0
         self.spoken_busy = False
+        self.follow = SlideFollower()
         self.background: set[asyncio.Task] = set()
 
     # ---------- Running ----------
@@ -114,6 +118,7 @@ class Live:
         except (ValueError, KeyError, TypeError):
             return  # not a LiveIn message: ignored
         if kind == "slide" and isinstance(data.get("number"), int) and data["number"] >= 1:
+            self.follow.manual(data["number"], time.monotonic())
             self.slide = data["number"]
             await self.handle(self.timing.on_slide(self.slide))
             await self.flush()  # a slide change sends the buffer to the AI at once
@@ -124,6 +129,8 @@ class Live:
                 return
             db.save_live_settings(m.LiveSettings(lecture_id=self.lecture_id, mode=mode))
             self.timing.set_mode(mode)
+        elif kind == "pace" and isinstance(data.get("pace"), str):
+            self.timing.set_pace(data["pace"])  # "normal" or "demo"; anything else is ignored
 
     async def audio_chunks(self):
         while (chunk := await self.audio.get()) is not None:
@@ -149,6 +156,14 @@ class Live:
         coverage = self.coverage.add(segment, self.slide)
         await live.push(self.lecture_id, {"type": "coverage", "coverage": coverage.model_dump()})
         await self.handle(self.timing.on_segment(segment, coverage))
+        # Which slide the sentence is about, judged without leaning to the slide on screen.
+        guess = self.coverage.words.match(self.lecture_id, segment, None)
+        moved = self.follow.on_coverage(guess, time.monotonic())
+        if moved is not None and moved != self.slide:  # the talk moved on: follow it
+            self.slide = moved
+            await live.push(self.lecture_id, {"type": "slide", "number": moved, "auto": True})
+            await self.handle(self.timing.on_slide(moved))
+            await self.flush()
         if coverage.on_topic and not coverage.fact_ids and self.slide is not None and not self.spoken_busy:
             self.spoken_busy = True
             self.spawn(self.spoken_question(segment, self.slide))

@@ -36,7 +36,8 @@ export function loadBuildNotes(lectureId: string): Promise<string[]> {
   });
 }
 
-function buildNotes(events: PipelineEvent[]): string[] {
+/** Why games were left out of the latest build, in the lecturer's words. */
+export function buildNotes(events: PipelineEvent[]): string[] {
   let start = -1; // the latest build only: a rebuild logs its own skips
   events.forEach((e, i) => { if (e.agent === "system" && e.message.startsWith("Building games")) start = i; });
   if (start < 0) return [];

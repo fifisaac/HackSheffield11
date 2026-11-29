@@ -1,8 +1,9 @@
-import { Link, Outlet, Route, Routes } from "react-router-dom";
+import { Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import ApprovalPage from "../lecturer/ApprovalPage";
 import DashboardPage from "../lecturer/DashboardPage";
 import ReleasePage from "../lecturer/ReleasePage";
 import UploadPage from "../lecturer/UploadPage";
+import JoinPage from "../login/JoinPage";
 import LoginPage from "../login/LoginPage";
 import StudentHome from "../student/StudentHome";
 import StudentPanel from "../student/StudentPanel";
@@ -10,7 +11,9 @@ import { HomeRedirect, homeFor, RequireRole, SessionProvider, useSession } from 
 
 function Nav() {
   const { sample, check, logout } = useSession();
+  const { pathname } = useLocation();
   const user = check?.user;
+  if (pathname.startsWith("/join/")) return null; // the join screen stands alone
   return (
     <nav className="topbar">
       <span className="brand">Lecture Games</span>
@@ -20,6 +23,9 @@ function Nav() {
           <Link to="/lecturer">Lecturer</Link>
           <Link to="/student">Student</Link>
         </>
+      ) : user?.lecture_id ? (
+        // A guest who joined by QR code: anonymous, one lecture, no logging out (they would need to scan again).
+        <span className="who">Anonymous</span>
       ) : user ? (
         <>
           <Link to={homeFor(user.role)}>Home</Link>
@@ -43,6 +49,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<LoginPage />} />
+          {/* Anyone: scanning the lecture's QR code makes an anonymous guest of that lecture. */}
+          <Route path="/join/:code" element={<JoinPage />} />
           <Route element={<RequireRole role="lecturer"><Outlet /></RequireRole>}>
             <Route path="/lecturer" element={<UploadPage />} />
             <Route path="/lecturer/lectures/:lectureId/approve" element={<ApprovalPage />} />

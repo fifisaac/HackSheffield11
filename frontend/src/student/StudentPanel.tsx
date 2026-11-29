@@ -1,14 +1,16 @@
+import "./student.css";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { GAMES } from "../games";
 import { burst, riseIn } from "../games/motion";
 import { ProgressBar } from "../games/parts";
 import { StreakBadge, useStreak } from "../games/streak";
-import type { GameType, ItemProgress, StudentGame } from "../shared/contracts";
+import { quietButton } from "../games/ui";
+import type { GameType, ItemProgress, PollRecap, StudentGame, StudentLecture } from "../shared/contracts";
 import { useSession } from "../shared/session";
-import { answer, getGames, getLectures, getProgress, isFinished, openGame } from "./data";
+import { answer, getGames, getProgress, getRecap, getStatus, isFinished, openGame } from "./data";
+import LivePoll from "./LivePoll";
 import LoadError from "./LoadError";
-import "./student.css";
 
 const LABELS: Record<GameType, string> = {
   crossword: "Crossword",
@@ -24,8 +26,11 @@ const COUNT_NOUN: Record<GameType, string> = {
   true_false: "statements",
 };
 
-// New games are picked up quietly in the background. No sound, pop-up or badge.
-const REFRESH_MS = 30_000;
+// Games the lecturer launches appear within a few seconds, with a small "New game" note. No sound.
+const REFRESH_MS = 5_000;
+// Whether the lecture is live or has been ended.
+const STATUS_MS = 5_000;
+const NEW_GAME_NOTE_MS = 10_000;
 // Kept per student, so someone else logging in on the same computer does not start paused.
 const pauseKey = (userId: string) => `student-panel-paused:${userId}`;
 
@@ -50,7 +55,10 @@ export default function StudentPanel() {
   const [title, setTitle] = useState("");
   const [games, setGames] = useState<StudentGame[] | null>(null);
   const [sample, setSample] = useState(false);
-  const key = pauseKey(useSession().check?.user?.id ?? "guest");
+  const me = useSession().check?.user;
+  const who = me?.id ?? "guest";
+  const guest = !!me?.lecture_id; // joined by QR code: this lecture only, anonymous
+  const key = pauseKey(who);
   const [paused, setPaused] = useState(() => readPaused(key));
   const [open, setOpen] = useState<StudentGame | null>(null);
   // Keyboard focus follows the student into a game and back to the list.
@@ -73,27 +81,68 @@ export default function StudentPanel() {
   const [error, setError] = useState<unknown>(null);
   const { streak, record } = useStreak();
 
-  useEffect(() => {
-    getLectures().then((r) => setTitle(r.data.find((l) => l.id === lectureId)?.title ?? ""), () => undefined);
+  // The lecture's title, and whether it is live or ended, checked every few seconds.
+  const [status, setStatus] = useState<StudentLecture | null>(null);
+  const loadStatus = useCallback(() => {
+    getStatus(lectureId).then((r) => {
+      setStatus(r.data);
+      setTitle(r.data.title);
+    }, () => undefined);
   }, [lectureId]);
+  useEffect(() => {
+    loadStatus();
+    const timer = setInterval(() => document.visibilityState === "visible" && loadStatus(), STATUS_MS);
+    return () => clearInterval(timer);
+  }, [loadStatus]);
+  const ended = !!status?.ended;
 
+  // This student's own answered polls. Only theirs, never anyone else's.
+  const [recap, setRecap] = useState<PollRecap[]>([]);
+  const loadRecap = useCallback(() => {
+    getRecap(lectureId, sample).then(setRecap, () => undefined);
+  }, [lectureId, sample]);
+  useEffect(() => {
+    loadRecap();
+  }, [loadRecap, ended]);
+
+  // Games the lecturer launches during the lecture appear by themselves, with a short note.
+  const known = useRef<Set<string> | null>(null);
+  const [newGame, setNewGame] = useState<string | null>(null);
   const loadGames = useCallback(() => {
     getGames(lectureId).then(
       (r) => {
+        const before = known.current;
+        const added = before ? r.data.filter((g) => !before.has(g.game_id)) : [];
+        known.current = new Set(r.data.map((g) => g.game_id));
+        if (added.length) setNewGame(added.length === 1 ? `New game: ${added[0].title}` : `${added.length} new games`);
         setGames(r.data);
         setSample(r.sample);
         setError(null);
       },
-      setError,
+      (e) => {
+        setError(e);
+        loadStatus(); // a 410 means the lecture just ended
+      },
     );
-  }, [lectureId]);
+  }, [lectureId, loadStatus]);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || ended) return;
     loadGames();
-    const timer = setInterval(loadGames, REFRESH_MS);
+    const timer = setInterval(() => document.visibilityState === "visible" && loadGames(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [paused, loadGames]);
+  }, [paused, ended, loadGames]);
+
+  useEffect(() => {
+    if (!newGame) return;
+    const t = setTimeout(() => setNewGame(null), NEW_GAME_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [newGame]);
+
+  // The lecture ended: close any open game; the page shows the recap instead.
+  useEffect(() => {
+    if (ended) setOpen(null);
+  }, [ended]);
 
   function togglePause() {
     setPaused((p) => {
@@ -167,32 +216,59 @@ export default function StudentPanel() {
   }, [celebrate, open, paused]);
 
   return (
-    <aside className="stu" aria-label="Lecture games">
-      <header className="stu-head">
-        <Link to="/student" className="btn-link focus-ring" aria-label="All lectures">
-          ← Lectures
-        </Link>
-        <div>
-          <h1>{title || "Lecture"}</h1>
+    <aside
+      className="st-panel"
+      aria-label="Lecture games"
+    >
+      <header className="st-head">
+        {!guest && <Link to="/student" className="textlink focus-ring">← Lectures</Link>}
+        <div className="st-grow">
+          <p className="st-state">
+            {status?.live && !ended && <LiveDot />}
+            {ended ? "Lecture finished" : status?.live ? "Live lecture" : "Lecture"}
+            {guest && <span className="note">· Anonymous</span>}
+          </p>
+          <h1 className="st-title">{title || "Lecture"}</h1>
         </div>
-        <button type="button" onClick={togglePause} className="btn-plain focus-ring">
+        {!ended && <button
+          type="button"
+          onClick={togglePause}
+          className="btn-plain focus-ring"
+        >
           {paused ? "Resume" : "Pause"}
-        </button>
+        </button>}
       </header>
 
-      {paused && <p className="note stu-msg">Paused. Nothing will change until you resume.</p>}
+      {ended && (
+        <div className="st-block">
+          <div className="st-finished">
+            <p className="st-strong">Lecture finished. Thanks for taking part!</p>
+            <p className="note">Here is what you answered. Only you can see this.</p>
+          </div>
+          <Recap items={recap} />
+        </div>
+      )}
+
+      {!ended && paused && (
+        <p className="note">Paused. Nothing will change until you resume. Questions from your lecturer still appear.</p>
+      )}
+      {/* Live questions show even while paused: the lecturer is asking. Only once we know whether
+          the server is there, so sample mode gets the sample poll and real mode never does. */}
+      {games !== null && !ended && <LivePoll lectureId={lectureId} sample={sample} who={who} onAnswered={loadRecap} />}
       {/* Hidden rather than removed while paused, so a half-typed answer is still there on resume. */}
-      <div className="stu-body" hidden={paused}>
-        {sample && <p className="note stu-msg">Showing sample data.</p>}
+      <div className="st-block" hidden={paused || ended}>
+        {sample && (
+          <p className="note">Showing sample data.</p>
+        )}
 
         {open && Game ? (
           <div>
-            <div className="stu-progress">
-              <div className="stu-gamebar">
-                <button type="button" onClick={() => setOpen(null)} className="btn-link focus-ring">
+            <div className="st-gamehead">
+              <div className="st-row">
+                <button type="button" onClick={() => setOpen(null)} className={quietButton}>
                   ← Games
                 </button>
-                <h2 ref={gameHeading} tabIndex={-1}>
+                <h2 ref={gameHeading} tabIndex={-1} className="st-gametitle">
                   {open.title}
                 </h2>
                 <StreakBadge streak={streak} />
@@ -200,34 +276,57 @@ export default function StudentPanel() {
               <ProgressBar done={done} total={open.items.length} label={`${open.title}: finished`} />
             </div>
             {progress === null ? (
-              <p className="note stu-msg">Loading…</p>
+              <p className="note">Loading…</p>
             ) : (
               <Game key={open.game_id} game={open} progress={progress} onAnswer={onAnswer} />
             )}
           </div>
         ) : (
           <>
-            {error ? <LoadError error={error} /> : games === null && <p className="note stu-msg">Loading…</p>}
-            {games?.length === 0 && <p className="note stu-msg">No games yet. They appear here once your lecturer releases them.</p>}
+            {error ? <LoadError error={error} /> : games === null && <p className="note">Loading…</p>}
+            {newGame && (
+              <p role="status" className="st-new">
+                {newGame}
+                <button type="button" className={`${quietButton} st-end`} onClick={() => setNewGame(null)}>Hide</button>
+              </p>
+            )}
+            {games?.length === 0 && <Waiting title={title} live={!!status?.live} />}
             {allDone && (
-              <div ref={allDoneRef} className="stu-alldone">
-                <p className="stu-done">All {games!.length} games done.</p>
-                <p>Great work. You can look back over any of them.</p>
+              <div
+                ref={allDoneRef}
+                className="st-alldone"
+              >
+                <p className="st-strong">
+                  <span>All {games!.length} games done.</span>
+                  <span> Great work. You can look back over any of them.</span>
+                </p>
               </div>
             )}
-            <ul ref={listRef} className="stu-list">
+            <ul ref={listRef} className="st-games">
               {games?.map((g) => (
                 <li key={g.game_id}>
-                  <button type="button" onClick={() => play(g)} data-game={g.game_id} className="stu-row focus-ring">
-                    <span className="textlink">{g.title}</span>
-                    <span className="note">
-                      {LABELS[g.type]}, {g.items.length} {COUNT_NOUN[g.type]}
+                  <button
+                    type="button"
+                    onClick={() => play(g)}
+                    data-game={g.game_id}
+                    className="st-game focus-ring"
+                  >
+                    <span className="st-grow">
+                      <span className="st-name">{g.title}</span>
+                      <span className="note">
+                        {LABELS[g.type]} · {g.items.length} {COUNT_NOUN[g.type]}
+                      </span>
                     </span>
                     <RowStatus finished={finishedIn(g)} total={g.items.length} loaded={g.game_id in progressById} />
                   </button>
                 </li>
               ))}
             </ul>
+            {recap.length > 0 && (
+              <div className="section">
+                <Recap items={recap} />
+              </div>
+            )}
           </>
         )}
       </div>
@@ -235,11 +334,72 @@ export default function StudentPanel() {
   );
 }
 
+/** A small pulsing green dot: the lecture is live. */
+function LiveDot() {
+  return (
+    <span className="st-dot" aria-hidden />
+  );
+}
+
+/** No game launched (games are optional): what to do while waiting for the lecturer's questions. */
+function Waiting({ title, live }: { title: string; live: boolean }) {
+  return (
+    <div className="st-waiting">
+      <p className="st-state">You're in</p>
+      <p className="st-strong">{title || "Your lecture"}</p>
+      <p className="st-state">
+        {live ? <><LiveDot /> Live now</> : <><span className="st-dot st-dot-off" aria-hidden /> Waiting for your lecturer</>}
+      </p>
+      <p className="st-line">Keep this page open. Questions from your lecturer will pop up here.</p>
+      <p className="note">
+        <strong>You're anonymous.</strong> Your lecturer only sees class totals.
+      </p>
+    </div>
+  );
+}
+
+/** The student's own answered polls: the question, their answer, the right answer and why. */
+function Recap({ items }: { items: PollRecap[] }) {
+  if (!items.length) {
+    return <p className="note">You did not answer any questions this time.</p>;
+  }
+  const right = items.filter((r) => r.correct).length;
+  return (
+    <section aria-labelledby="recap-heading">
+      <div className="st-row">
+        <h2 id="recap-heading" className="st-strong">Your answers</h2>
+        <span className="note st-end">{right} of {items.length} right</span>
+      </div>
+      <ol className="st-recap">
+        {items.map((r) => (
+          <li key={r.poll_id} className={r.correct ? "st-right" : undefined}>
+            <p className="st-strong">{r.prompt}</p>
+            <p>
+              <span className="note">You said: </span>
+              <span className={r.correct ? "st-good" : "st-bad"}>
+                {r.your_answer} {r.correct ? "✓" : "✗"}
+              </span>
+            </p>
+            {!r.correct && (
+              <p><span className="note">Right answer: </span><span className="st-good">{r.right_answer}</span></p>
+            )}
+            <p className="note">{r.explanation}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** How far through a game the student is, beside it in the list. */
 function RowStatus({ finished, total, loaded }: { finished: number; total: number; loaded: boolean }) {
   if (!loaded || finished === 0) return null;
   if (finished >= total) {
-    return <span className="stu-done">Done</span>;
+    return (
+      <span className="st-good">
+        ✓ Done
+      </span>
+    );
   }
   return (
     <span className="note">

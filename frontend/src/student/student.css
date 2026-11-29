@@ -1,71 +1,102 @@
 @layer theme, base, components, utilities;
 
 @layer components {
-  .stu {
-    max-width: 30rem;
-    font-size: 0.9rem;
-    overflow-wrap: anywhere;
-  }
-  .stu-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px 12px;
-    border-bottom: 2px solid var(--ink);
-    padding-bottom: 6px;
-  }
-  .stu-head h1 {
-    font-size: 1.2rem;
-    font-weight: 700;
-  }
-  .stu-head > div {
-    flex: 1;
-    min-width: 0;
-  }
-  .stu-body {
-    padding-top: 12px;
-  }
-  .stu-msg {
-    padding: 12px 0;
-  }
-  .stu-list li {
+  .st-lectures li, .st-games li, .st-recap li {
     border-bottom: 1px solid var(--rule);
     padding: 8px 0;
   }
-  .stu-row {
+  .st-panel {
+    max-width: 640px;
+  }
+  .st-head, .st-row, .st-new, .st-game {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 10px;
-    width: 100%;
-    text-align: left;
-  }
-  .stu-row .textlink {
-    flex: 1 1 12rem;
-  }
-  .stu-done {
-    color: var(--good);
-    font-weight: 600;
-  }
-  .stu-gamebar {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: 10px;
   }
-  .stu-gamebar h2 {
+  .st-head {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 8px;
+  }
+  .st-grow {
     flex: 1;
     min-width: 0;
+  }
+  .st-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .st-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    color: var(--faded);
+  }
+  .st-block, .st-waiting {
+    padding-top: 12px;
+  }
+  .st-finished {
+    border-left: 3px solid var(--good);
+    padding-left: 12px;
+    margin-bottom: 16px;
+  }
+  .st-strong, .st-name {
+    font-weight: 700;
+  }
+  .st-line {
+    margin: 10px 0 6px;
+  }
+  .st-gamehead {
+    margin-bottom: 14px;
+  }
+  .st-gametitle {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
     font-weight: 700;
     outline: none;
   }
-  .stu-progress {
-    margin-bottom: 16px;
+  .st-new, .st-alldone {
+    background: var(--accent-wash);
+    padding: 8px 10px;
+    margin-bottom: 10px;
   }
-  .stu-alldone {
-    border-bottom: 1px solid var(--rule);
-    padding-bottom: 8px;
+  .st-end {
+    margin-left: auto;
+  }
+  .st-game {
+    width: 100%;
+    text-align: left;
+  }
+  .st-game .st-name {
+    display: block;
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .st-game .note {
+    display: block;
+  }
+  .st-good {
+    color: var(--good);
+    font-weight: 600;
+  }
+  .st-bad {
+    color: var(--bad);
+    font-weight: 600;
+  }
+  .st-right {
+    border-left: 3px solid var(--good);
+    padding-left: 8px;
+  }
+  .st-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--good);
+  }
+  .st-dot-off {
+    background: var(--rule);
   }
 }

@@ -70,8 +70,9 @@ def _lower_first(text: str) -> str:
 
 
 def usable_facts(facts: list[Fact]) -> list[Fact]:
-    """Slide facts the reviewer passed or flagged (flagged ones only give borderline questions),
-    or that the lecturer approved. Never one the reviewer or the lecturer rejected."""
+    """Slide facts the reviewer passed, or that the lecturer approved (including a flagged one: the
+    lecturer vouched for it). Never a flagged fact nobody approved, and never one the reviewer or
+    the lecturer rejected."""
     out = []
     for f in facts:
         verdict = f.review.verdict if f.review else None
@@ -79,7 +80,7 @@ def usable_facts(facts: list[Fact]) -> list[Fact]:
             continue
         if f.source.kind != "slide" or not f.source.ref.isdigit():
             continue
-        if f.approval == "approved" or verdict in ("pass", "flag"):
+        if f.approval == "approved" or verdict == "pass":
             out.append(f)
     return out
 

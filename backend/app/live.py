@@ -22,7 +22,9 @@ class Session:
         facts = db.get_facts(lecture_id)
         self.lecture_id = lecture_id
         self.timing = Timing(lecture_id, usable_questions(lecture_id, facts), facts, clock=clock,
-                             mode=db.get_live_settings(lecture_id).mode)
+                             mode=db.get_live_settings(lecture_id).mode, slides=db.get_slides(lecture_id))
+        # Questions already polled in this lecture (for example before a restart) are never asked again.
+        self.timing.restore([p.question_id for p in db.get_polls(lecture_id)])
         self.sockets: set = set()  # open live sockets (WebSocket) for this lecture
         self.sent_alerts: set[str] = set()  # poll ids whose alert, or summary, the screens have
         self.sent_summaries: set[str] = set()
@@ -72,6 +74,8 @@ def open_poll(lecture_id: str, question: m.CheckInQuestion, kind: str, prompt: s
     A spoken-point question can only ever be sent from its own suggestion card."""
     if question.source == "speech" and kind != "suggested":
         raise ValueError("a question about a point only said aloud can only be suggested")
+    if db.lecture_ended(lecture_id):
+        return None  # the lecturer ended the lecture: no more polls until a new session
     start = datetime.now(timezone.utc)
     poll = m.Poll(id=db.new_id("poll"), lecture_id=lecture_id, question_id=question.id, kind=kind,
                   prompt=prompt or question.item.prompt, sent_at=_iso(start),
