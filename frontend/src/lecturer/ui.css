@@ -1,0 +1,48 @@
+@layer theme, base, components, utilities;
+
+/* sections on the lecturer screens: a rule across the top, not a box */
+@layer components {
+  .panel {
+    border-top: 2px solid var(--ink);
+    padding: 12px 0 4px;
+  }
+  .panel-indigo { border-color: var(--accent); }
+  .panel-green { border-color: var(--good); }
+  .panel-amber { border-color: var(--warn); background: var(--warn-wash); padding-inline: 12px; }
+  .panel-red { border-color: var(--bad); background: var(--bad-wash); padding-inline: 12px; }
+  .kicker {
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+  .tag {
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .tone-neutral { color: var(--faded); }
+  .tone-indigo { color: var(--accent); }
+  .tone-green { color: var(--good); }
+  .tone-amber { color: var(--warn); }
+  .tone-red { color: var(--bad); }
+  .stat {
+    border-left: 3px solid var(--rule);
+    padding: 2px 12px;
+  }
+}
+
+@layer components {
+  .page:has(.dash) {
+    max-width: 1200px;
+  }
+  .dash-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .dash-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 4px;
+  }
+}

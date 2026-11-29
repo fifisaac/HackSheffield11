@@ -5,6 +5,7 @@ import SourceNote from "../SourceNote";
 import { burst, flip, pop, riseIn, shake, useAfterRender } from "../motion";
 import { ResultBox, ScoreCard } from "../parts";
 import { focusRing, primaryButton, secondaryButton } from "../ui";
+import "./crossword.css";
 
 // Three tries per word: "not quite", then a hint, then the answer and source.
 // Whole words are checked. Solved and revealed words look different. No timer, lives or penalty.
@@ -104,7 +105,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const activeWord = layout.words.find((w) => w.itemId === active?.itemId) ?? null;
   const activeCell = activeWord && active ? activeWord.cells[active.index] : null;
 
-  if (layout.words.length === 0) return <p className="text-slate-500">This game has no words.</p>;
+  if (layout.words.length === 0) return <p className="cw-empty">This game has no words.</p>;
 
   const letterAt = (cell: string) => fixed.get(cell)?.letter ?? typed.get(cell) ?? "";
 
@@ -274,9 +275,9 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
   const allDone = solved + revealed === layout.words.length;
 
   return (
-    <div ref={rootRef} className="space-y-3">
+    <div ref={rootRef} className="cw">
       <div
-        className="grid gap-[3px]"
+        className="cw-grid"
         style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
         role="group"
         aria-label="Crossword grid"
@@ -291,23 +292,14 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
           const inActive = activeWord?.cells.includes(cell);
           const isActive = cell === activeCell;
           const words = layout.wordsAt.get(cell)!;
-          const look =
-            lock?.status === "solved"
-              ? "border-2 border-emerald-500 bg-emerald-50 text-emerald-900"
-              : lock?.status === "revealed"
-                ? "border border-dashed border-amber-500 bg-amber-50 italic text-amber-900"
-                : isActive
-                  ? "border-2 border-indigo-600 bg-indigo-200 text-slate-900"
-                  : inActive
-                    ? "border border-indigo-400 bg-indigo-100 text-slate-900"
-                    : "border border-slate-300 bg-white text-slate-900";
+          const look = lock ? `cw-${lock.status}` : inActive ? "cw-in-word" : "";
           const label = words
             .map((w) => `${w.number} ${w.direction}, letter ${w.cells.indexOf(cell) + 1} of ${w.cells.length}`)
             .join("; ");
           return (
-            <div key={cell} className="relative aspect-square">
+            <div key={cell} className="cw-square">
               {layout.numbers.has(cell) && (
-                <span className="pointer-events-none absolute left-[3px] top-[2px] z-20 text-[0.5rem] font-medium leading-none text-slate-500">
+                <span className="cw-num">
                   {layout.numbers.get(cell)}
                 </span>
               )}
@@ -319,7 +311,7 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                 value={letterAt(cell)}
                 tabIndex={isActive || (!activeCell && cell === layout.words[0].cells[0]) ? 0 : -1}
                 readOnly={!!lock}
-                                autoComplete="off"
+                autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
                 aria-label={`${label}${lock ? `, ${lock.status}` : ""}`}
@@ -336,21 +328,21 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                   if (old && letters.length === 2 && letters.toUpperCase().startsWith(old)) letters = letters.slice(1);
                   if (letters) typeLetters(cell, letters);
                 }}
-                className={`h-full w-full rounded-[4px] p-0 pt-0.5 text-center text-[0.7rem] font-semibold uppercase caret-transparent shadow-sm outline-none transition-colors duration-100 focus:relative focus:z-10 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 motion-reduce:transition-none sm:text-sm ${look}`}
+                className={`cw-box ${look}${isActive ? " cw-selected" : ""}`}
               />
             </div>
           );
         })}
       </div>
 
-      <div className="space-y-1 text-xs text-slate-500">
-        <p className="flex flex-wrap gap-x-4 gap-y-1">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-[3px] border-2 border-emerald-500 bg-emerald-50" /> Solved ✓
+      <div className="cw-help">
+        <p className="cw-key">
+          <span>
+            <span className="cw-swatch cw-solved" /> Solved ✓
             (thick border)
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-[3px] border border-dashed border-amber-500 bg-amber-50" /> Shown
+          <span>
+            <span className="cw-swatch cw-revealed" /> Shown
             (dashed, slanted)
           </span>
         </p>
@@ -358,27 +350,27 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
       </div>
 
       {activeWord && (
-        <div ref={clueRef} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-live="polite">
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+        <div ref={clueRef} className="cw-clue" aria-live="polite">
+          <p className="cw-label">
             {activeWord.number} {activeWord.direction} · {activeWord.cells.length} letters
           </p>
-          <p className="mt-0.5 text-base font-medium leading-snug text-slate-900">{activeWord.prompt}</p>
+          <p className="cw-prompt">{activeWord.prompt}</p>
           <Feedback progress={results.get(activeWord.itemId)} />
           {activeStatus === "open" && (
-            <div className="mt-3 flex items-center gap-3">
+            <div className="cw-actions">
               <button type="button" onClick={check} disabled={!complete || repeat || sending} className={primaryButton}>
                 {sending ? "Checking…" : "Check word"}
               </button>
-              {!complete && <span className="text-xs text-slate-500">Fill every square first.</span>}
-              {repeat && <span className="text-xs text-slate-500">Change a letter to try again.</span>}
+              {!complete && <span className="cw-note">Fill every square first.</span>}
+              {repeat && <span className="cw-note">Change a letter to try again.</span>}
             </div>
           )}
           {activeStatus !== "open" && nextOpen && (
-            <button type="button" onClick={goToNext} className={`${secondaryButton} mt-3`}>
+            <button type="button" onClick={goToNext} className={`${secondaryButton} cw-next`}>
               Next clue →
             </button>
           )}
-          {error && <p className="mt-1 text-xs text-rose-700">That word did not send. Try again.</p>}
+          {error && <p className="cw-error">That word did not send. Try again.</p>}
         </div>
       )}
 
@@ -388,16 +380,16 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
           total={layout.words.length}
           noun="Words"
           detail={
-            revealed > 0 && <p className="text-center text-slate-500">{revealed} shown after three tries.</p>
+            revealed > 0 && <p className="cw-shown-count">{revealed} shown after three tries.</p>
           }
         />
       )}
 
-      <div className="grid grid-cols-2 gap-4 text-xs">
+      <div className="cw-lists">
         {(["across", "down"] as const).map((direction) => (
           <section key={direction}>
-            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{direction}</h3>
-            <ol className="space-y-0.5">
+            <h3 className="cw-heading">{direction}</h3>
+            <ol>
               {layout.words
                 .filter((w) => w.direction === direction)
                 .map((w) => {
@@ -407,12 +399,12 @@ export default function Crossword({ game, progress, onAnswer }: GameProps) {
                       <button
                         type="button"
                         onClick={() => select(w.itemId, 0)}
-                        className={`w-full rounded-md px-1.5 py-1 text-left leading-snug hover:bg-slate-50 hover:text-slate-900 ${focusRing} ${w.itemId === activeWord?.itemId ? "bg-indigo-50 font-medium text-slate-900" : status !== "open" ? "text-slate-400" : "text-slate-600"}`}
+                        className={`cw-item ${focusRing} ${w.itemId === activeWord?.itemId ? "cw-current" : status !== "open" ? "cw-done" : ""}`}
                       >
-                        <span className="mr-1 font-semibold text-slate-900">{w.number}</span>
+                        <span className="cw-item-num">{w.number}</span>
                         {w.prompt}
-                        {status === "solved" && <span className="text-emerald-700"> ✓</span>}
-                        {status === "revealed" && <span className="text-amber-700"> (shown)</span>}
+                        {status === "solved" && <span className="cw-tick"> ✓</span>}
+                        {status === "revealed" && <span className="cw-was-shown"> (shown)</span>}
                       </button>
                     </li>
                   );
